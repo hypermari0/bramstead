@@ -50,47 +50,10 @@ export function TownMap() {
 function SurveySheet({ sheet, className }: { sheet: Sheet; className: string }) {
   const { snapshot, selectedAgentId, selectAgent, place, setPlace } = useTown();
   const { state, locations } = snapshot;
-  const byId = new Map(locations.map((location) => [location.id, location]));
-
-  const links = locations.flatMap((from) =>
-    from.links
-      .filter((link) => from.id < link.to)
-      .flatMap((link) => {
-        const to = byId.get(link.to);
-        return to ? [{ key: `${from.id}-${link.to}`, kind: link.kind, path: curve(sheet.at(from), sheet.at(to), link.kind) }] : [];
-      }),
-  );
 
   return (
     <div className={`survey relative w-full select-none ${className}`} data-phase={phaseOfTick(state.tick)}>
-      <svg viewBox={`0 0 ${sheet.width} ${sheet.height}`} className="absolute inset-0 size-full" aria-hidden="true">
-        <Terrain sheet={sheet} />
-        {links.map(({ key, kind, path }) =>
-          kind === "canal" ? (
-            <g key={key} fill="none" strokeLinecap="round">
-              <path d={path} stroke="var(--color-water)" strokeWidth={13} opacity={0.75} />
-              <path d={path} stroke="#22353d" strokeWidth={10} />
-              <path d={path} stroke="var(--color-water)" strokeWidth={1} strokeDasharray="10 14" opacity={0.7} />
-            </g>
-          ) : (
-            <g key={key} fill="none">
-              <path d={path} stroke="#8d8063" strokeWidth={8} opacity={0.6} />
-              <path d={path} stroke="var(--color-slate)" strokeWidth={5.5} />
-              <path d={path} stroke="#8d8063" strokeWidth={1} strokeDasharray="4 6" opacity={0.7} />
-            </g>
-          ),
-        )}
-        {locations.map((location) => {
-          const { x, y } = sheet.at(location);
-          return (
-            <g key={location.id} transform={`translate(${x} ${y - 8}) scale(${sheet.scale})`}>
-              <ellipse cx={0} cy={42} rx={sheet === WIDE ? 100 : 66} ry={12} fill="var(--color-slate)" />
-              <path d="M-92 40.500H92" stroke="#b9ad93" strokeWidth={1.2} />
-              <Building id={location.id} />
-            </g>
-          );
-        })}
-      </svg>
+      <SurveyDrawing sheet={sheet} locations={locations} />
 
       {locations.map((location) => {
         const { x, y } = sheet.at(location);
@@ -155,6 +118,51 @@ function SurveySheet({ sheet, className }: { sheet: Sheet; className: string }) 
 
       <Legend />
     </div>
+  );
+}
+
+/** The printed sheet: land, routes and buildings, without names or people. */
+export function SurveyDrawing({ sheet = WIDE, locations }: { sheet?: Sheet; locations: Location[] }) {
+  const byId = new Map(locations.map((location) => [location.id, location]));
+
+  const links = locations.flatMap((from) =>
+    from.links
+      .filter((link) => from.id < link.to)
+      .flatMap((link) => {
+        const to = byId.get(link.to);
+        return to ? [{ key: `${from.id}-${link.to}`, kind: link.kind, path: curve(sheet.at(from), sheet.at(to), link.kind) }] : [];
+      }),
+  );
+
+  return (
+    <svg viewBox={`0 0 ${sheet.width} ${sheet.height}`} className="absolute inset-0 size-full" aria-hidden="true">
+      <Terrain sheet={sheet} />
+      {links.map(({ key, kind, path }) =>
+        kind === "canal" ? (
+          <g key={key} fill="none" strokeLinecap="round">
+            <path d={path} stroke="var(--color-water)" strokeWidth={13} opacity={0.75} />
+            <path d={path} stroke="#22353d" strokeWidth={10} />
+            <path d={path} stroke="var(--color-water)" strokeWidth={1} strokeDasharray="10 14" opacity={0.7} />
+          </g>
+        ) : (
+          <g key={key} fill="none">
+            <path d={path} stroke="#8d8063" strokeWidth={8} opacity={0.6} />
+            <path d={path} stroke="var(--color-slate)" strokeWidth={5.5} />
+            <path d={path} stroke="#8d8063" strokeWidth={1} strokeDasharray="4 6" opacity={0.7} />
+          </g>
+        ),
+      )}
+      {locations.map((location) => {
+        const { x, y } = sheet.at(location);
+        return (
+          <g key={location.id} transform={`translate(${x} ${y - 8}) scale(${sheet.scale})`}>
+            <ellipse cx={0} cy={42} rx={sheet === WIDE ? 100 : 66} ry={12} fill="var(--color-slate)" />
+            <path d="M-92 40.500H92" stroke="#b9ad93" strokeWidth={1.2} />
+            <Building id={location.id} />
+          </g>
+        );
+      })}
+    </svg>
   );
 }
 
