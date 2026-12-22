@@ -1,9 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Baskervville, IBM_Plex_Mono, Libre_Franklin } from "next/font/google";
 import type { ReactNode } from "react";
-import { Inspector } from "@/components/Inspector";
-import { MarketBar } from "@/components/MarketBar";
-import { Masthead } from "@/components/Masthead";
+import { SiteNav } from "@/components/SiteNav";
 import { TownProvider } from "@/components/TownProvider";
 import { getInitialTown } from "@/lib/town-source";
 import "./globals.css";
@@ -30,13 +28,11 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
     <html lang="en-GB" className={`${serif.variable} ${sans.variable} ${mono.variable}`}>
       <body>
         <TownProvider initial={initial}>
-          <Masthead />
-          <MarketBar />
-          <main>{children}</main>
-          <footer className="mt-12 border-t border-seam px-4 py-6 text-sm text-ash md:px-8">
+          <SiteNav />
+          {children}
+          <footer className="border-t border-seam px-4 py-6 text-sm text-ash md:px-8">
             Bramstead is watched through glass. Nobody outside can speak to its people, pay them or steer them.
           </footer>
-          <Inspector />
         </TownProvider>
       </body>
     </html>

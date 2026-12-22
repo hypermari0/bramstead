@@ -1,18 +1,10 @@
 "use client";
 
-import Link from "next/link";
-import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { dateLabel, dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
 import { useTown } from "./TownProvider";
 
-const PAGES = [
-  { href: "/", label: "The town" },
-  { href: "/gazette", label: "The Gazette" },
-];
-
 export function Masthead() {
-  const pathname = usePathname();
   const { snapshot, source } = useTown();
   const { tick } = snapshot.state;
 
@@ -20,28 +12,12 @@ export function Masthead() {
     <header>
       <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4 px-4 pt-5 pb-4 md:px-8">
         <div className="flex flex-wrap items-baseline gap-x-5 gap-y-1">
-          <Link href="/" className="font-serif text-4xl leading-none text-linen md:text-5xl">
-            Bramstead
-          </Link>
+          <p className="font-serif text-4xl leading-none text-linen md:text-5xl">Bramstead</p>
           <p className="text-ash" suppressHydrationWarning>
             {dateLabel(dayOfTick(tick))}, {phaseOfTick(tick).toLowerCase()}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <nav aria-label="Pages" className="flex gap-5">
-            {PAGES.map(({ href, label }) => (
-              <Link
-                key={href}
-                href={href}
-                aria-current={pathname === href ? "page" : undefined}
-                className="border-b-2 border-transparent py-1 text-ash hover:text-linen aria-[current=page]:border-brass aria-[current=page]:text-linen"
-              >
-                {label}
-              </Link>
-            ))}
-          </nav>
-          <StatusBadge />
-        </div>
+        <StatusBadge />
       </div>
       {source.kind === "demo" && (
         <p className="border-t border-seam bg-lift px-4 py-2 text-sm text-linen md:px-8">
@@ -76,7 +52,7 @@ function ago(from: string, now: number): string {
   return hours < 48 ? `${hours} h ago` : `${Math.round(hours / 24)} days ago`;
 }
 
-function StatusBadge() {
+export function StatusBadge() {
   const { connection, snapshot } = useTown();
   const now = useNow();
   const looks = {

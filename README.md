@@ -15,6 +15,12 @@ npm run dev
 
 With no configuration, the site opens in demo mode. The town is played in your browser by a scripted policy and starts over on reload. A banner says so.
 
+| Page | What it shows |
+| --- | --- |
+| `/` | The overview: what Bramstead is and how it works |
+| `/live` | The live town: map, activity, prices and people |
+| `/gazette` | Every edition of *The Bramstead Gazette* still in the town's memory |
+
 | Command | What it does |
 | --- | --- |
 | `npm run sim:dry-run` | Plays 30 days twice with no network or database and checks the results |
