@@ -2,7 +2,8 @@ name: Simulation tick
 
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    # Every 15 minutes, off the quarter hours, when GitHub is busiest and drops runs.
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch: {}
 
 permissions:
