@@ -1,0 +1,138 @@
+@import "tailwindcss";
+
+@theme {
+  --font-serif: var(--font-baskerville), "Baskerville", "Times New Roman", serif;
+  --font-sans: var(--font-franklin), "Franklin Gothic Medium", system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
+
+  --color-night: #13171b;
+  --color-slate: #1a1f24;
+  --color-lift: #232a30;
+  --color-seam: #343d45;
+  --color-linen: #ece5d6;
+  --color-ash: #aca695;
+  --color-brass: #d3a24a;
+  --color-ember: #f0b95e;
+  --color-water: #5f8b98;
+  --color-rust: #e08663;
+  --color-moss: #8fb58a;
+  --color-newsprint: #d8cfb9;
+  --color-ink: #1f1b14;
+  --color-faded: #5c5341;
+}
+
+@layer base {
+  html {
+    background: var(--color-night);
+    color: var(--color-linen);
+    color-scheme: dark;
+    scrollbar-color: var(--color-seam) transparent;
+  }
+  body {
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  .font-serif {
+    font-variant-numeric: lining-nums;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  button,
+  select {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-ember);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--color-brass);
+    color: var(--color-night);
+  }
+}
+
+/* The survey sheet ------------------------------------------------------- */
+
+.survey {
+  container-type: size;
+  --window: #2f3840;
+  --furnace: #b9673a;
+}
+.survey[data-phase="Afternoon"] {
+  --window: #5b5138;
+}
+.survey[data-phase="Evening"] {
+  --window: #e6b04f;
+  --furnace: #f08a45;
+}
+.survey .window {
+  fill: var(--window);
+  transition: fill 1.5s ease;
+}
+.survey .furnace {
+  fill: var(--furnace);
+  transition: fill 1.5s ease;
+}
+
+.marker {
+  transition: transform 1.4s cubic-bezier(0.45, 0.05, 0.35, 1);
+}
+
+.smoke {
+  opacity: 0.16;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .smoke {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: drift 6s linear infinite;
+  }
+  .smoke:nth-of-type(2n) {
+    animation-delay: -2s;
+  }
+  .smoke:nth-of-type(3n) {
+    animation-delay: -4s;
+  }
+  .arrival {
+    animation: arrive 0.5s ease-out both;
+  }
+  .drawer {
+    animation: slide 0.25s ease-out both;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .marker {
+    transition: none;
+  }
+}
+
+@keyframes drift {
+  from {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.6);
+  }
+  30% {
+    opacity: 0.3;
+  }
+  to {
+    opacity: 0;
+    transform: translate(16px, -26px) scale(1.7);
+  }
+}
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+@keyframes slide {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+}

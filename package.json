@@ -1,0 +1,37 @@
+{
+  "name": "bramstead",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Persistent Industrial Revolution AI agent town simulation",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "typecheck": "next typegen && tsc --noEmit",
+    "test": "tsx --test \"src/**/*.test.ts\"",
+    "sim:tick": "tsx src/lib/sim/cli.ts tick",
+    "sim:loop": "tsx src/lib/sim/cli.ts loop",
+    "sim:dry-run": "tsx src/lib/sim/cli.ts dry-run",
+    "db:setup": "tsx src/lib/sim/cli.ts db-setup",
+    "db:seed:generate": "tsx src/lib/sim/cli.ts write-seed"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2",
+    "next": "^16.5.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "server-only": "^0.0.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "tailwindcss": "^4.3.5",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
+  }
+}

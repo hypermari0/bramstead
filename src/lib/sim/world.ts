@@ -1,0 +1,206 @@
+import type { LinkKind, Location, LocationId, Resource } from "./types";
+
+export const LOCATIONS: Location[] = [
+  {
+    id: "colliery",
+    name: "Bramstead Colliery",
+    shortName: "Colliery",
+    trade: "Coal",
+    description:
+      "Three shafts and a gin-horse on the north hill. The seam is good, the water is worse, and every fire in the town depends on it.",
+    produces: "coal",
+    marketGoods: ["coal"],
+    mapX: 185,
+    mapY: 150,
+    links: [
+      { to: "foundry", kind: "canal" },
+      { to: "tavern", kind: "road" },
+    ],
+  },
+  {
+    id: "foundry",
+    name: "The Foundry & Ironworks",
+    shortName: "Foundry",
+    trade: "Iron",
+    description:
+      "One blast furnace, two forges and a casting floor. It eats coal day and night and turns out rails, pans and loom frames.",
+    produces: "iron",
+    marketGoods: ["iron"],
+    mapX: 520,
+    mapY: 120,
+    links: [
+      { to: "colliery", kind: "canal" },
+      { to: "wharf", kind: "canal" },
+      { to: "exchange", kind: "road" },
+    ],
+  },
+  {
+    id: "mill",
+    name: "The Cotton Mill",
+    shortName: "Cotton Mill",
+    trade: "Cotton cloth",
+    description:
+      "Four storeys of spinning frames beside the cut. It needs iron for its machinery and coal for its new engine, and it pays the best of any trade in town.",
+    produces: "cotton",
+    marketGoods: ["cotton"],
+    mapX: 835,
+    mapY: 455,
+    links: [
+      { to: "wharf", kind: "canal" },
+      { to: "exchange", kind: "road" },
+    ],
+  },
+  {
+    id: "wharf",
+    name: "The Canal Wharf",
+    shortName: "Canal Wharf",
+    trade: "Trade and transport",
+    description:
+      "Narrowboats, a hand crane and a tally clerk. Every good that enters or leaves Bramstead crosses these stones.",
+    produces: null,
+    marketGoods: ["coal", "iron", "cotton", "beer"],
+    mapX: 505,
+    mapY: 345,
+    links: [
+      { to: "foundry", kind: "canal" },
+      { to: "mill", kind: "canal" },
+      { to: "tavern", kind: "road" },
+    ],
+  },
+  {
+    id: "tavern",
+    name: "The Red Lion Tavern",
+    shortName: "Red Lion",
+    trade: "Beer, rumour and deals",
+    description:
+      "A brewhouse behind and a taproom in front. More of the town’s business is settled at its tables than at the Exchange.",
+    produces: "beer",
+    marketGoods: ["beer"],
+    mapX: 205,
+    mapY: 465,
+    links: [
+      { to: "colliery", kind: "road" },
+      { to: "wharf", kind: "road" },
+    ],
+  },
+  {
+    id: "exchange",
+    name: "Bramstead Exchange & Bank",
+    shortName: "Exchange",
+    trade: "Market and credit",
+    description:
+      "Prices are chalked up at the bell, and loans are entered in a ledger that is never lost. Debts grow by the day here.",
+    produces: null,
+    marketGoods: ["coal", "iron", "cotton", "beer"],
+    mapX: 835,
+    mapY: 195,
+    links: [
+      { to: "foundry", kind: "road" },
+      { to: "mill", kind: "road" },
+    ],
+  },
+];
+
+const BY_ID = new Map(LOCATIONS.map((location) => [location.id, location]));
+
+export function getLocation(id: LocationId): Location {
+  const location = BY_ID.get(id);
+  if (!location) throw new Error(`Unknown location: ${id}`);
+  return location;
+}
+
+export function linkBetween(from: LocationId, to: LocationId): LinkKind | null {
+  return getLocation(from).links.find((link) => link.to === to)?.kind ?? null;
+}
+
+/** First step of the shortest route, or null when already there. */
+export function nextStep(from: LocationId, to: LocationId): LocationId | null {
+  if (from === to) return null;
+  const queue: { at: LocationId; first: LocationId | null }[] = [{ at: from, first: null }];
+  const seen = new Set<LocationId>([from]);
+  while (queue.length > 0) {
+    const { at, first } = queue.shift()!;
+    for (const link of getLocation(at).links) {
+      if (seen.has(link.to)) continue;
+      const step = first ?? link.to;
+      if (link.to === to) return step;
+      seen.add(link.to);
+      queue.push({ at: link.to, first: step });
+    }
+  }
+  return null;
+}
+
+export interface Recipe {
+  locationId: LocationId;
+  output: Resource;
+  /** Units made by a worker of ordinary skill (1.0). */
+  yield: number;
+  inputs: Partial<Record<Resource, number>>;
+  energy: number;
+}
+
+/**
+ * Each trade consumes what another makes, so no one can work for long alone:
+ * colliers drink, furnaces and engines burn coal, looms wear out iron, and
+ * the brewhouse needs cloth for hop sacks and coal for the copper.
+ */
+export const RECIPES: Record<Resource, Recipe> = {
+  coal: { locationId: "colliery", output: "coal", yield: 8, inputs: { beer: 1 }, energy: 35 },
+  iron: { locationId: "foundry", output: "iron", yield: 4, inputs: { coal: 2 }, energy: 35 },
+  cotton: {
+    locationId: "mill",
+    output: "cotton",
+    yield: 4,
+    inputs: { coal: 1, iron: 1 },
+    energy: 30,
+  },
+  beer: {
+    locationId: "tavern",
+    output: "beer",
+    yield: 11,
+    inputs: { coal: 1, cotton: 1 },
+    energy: 25,
+  },
+};
+
+export const RULES = {
+  unskilled: 0.6,
+  carryLimit: 40,
+  maxTradeQuantity: 20,
+  /** Share of the listed price kept by the tally clerk when goods are sold. */
+  sellToll: 0.05,
+  /** Discount for buying a good where it is made. */
+  sourceDiscount: 0.2,
+  canalToll: 0.1,
+  canalEnergy: 4,
+  roadEnergy: 9,
+  tradeEnergy: 4,
+  talkEnergy: 2,
+  restEnergy: 45,
+  nightEnergy: 25,
+  /** Lodging, rates and wages, due every evening. */
+  lodging: 1.2,
+  /** Money above this sum tempts its owner into servants, horses and repairs. */
+  comfort: 40,
+  /** Share of the money above that sum spent every evening. */
+  luxury: 0.05,
+  /** Goods each household uses every evening. */
+  hearth: { coal: 1, beer: 1 } as Partial<Record<Resource, number>>,
+  /** Added to the listed price when a household has to send out for its needs. */
+  householdMarkup: 0.1,
+  dailyInterest: 0.02,
+  minLoan: 1,
+  /** Days a bankrupt spends in the care of the parish. */
+  bankruptcyDays: 2,
+  parishRelief: 10,
+  allianceAt: 55,
+  rivalryAt: -36,
+  /** Regard at which an alliance or rivalry is considered over. */
+  bondFadesAt: 25,
+  /** Fraction by which a price must move in a day to make the news. */
+  swingThreshold: 0.35,
+  historyLength: 48,
+  messageLength: 280,
+  thoughtLength: 240,
+} as const;
