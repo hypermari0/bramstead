@@ -50,6 +50,11 @@ export function quoteSell(
   return toShilling(total * (1 - toll));
 }
 
+/** What a good has lately cost, which is a fairer yardstick than its base price. */
+export function recentAverage(entry: MarketPrice): number {
+  return toShilling(entry.history.reduce((sum, price) => sum + price, 0) / entry.history.length);
+}
+
 export function adjustStock(market: Market, resource: Resource, change: number): void {
   const entry = market[resource];
   entry.stock = Math.max(0, entry.stock + change);

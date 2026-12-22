@@ -4,7 +4,7 @@
  */
 import { dateLabel, dayOfTick, phaseOfTick } from "./calendar";
 import { carried, findAgent, outputOf } from "./engine";
-import { quoteBuy, quoteSell } from "./market";
+import { quoteBuy, quoteSell, recentAverage } from "./market";
 import { decideMock } from "./mock";
 import { formatMoney } from "./money";
 import { RESOURCES, type Decider, type Decision, type GazetteEdition, type TownState } from "./types";
@@ -175,7 +175,7 @@ function situation(state: TownState, agentId: string): string {
   return `${dateLabel(dayOfTick(tick))}, ${phaseOfTick(tick).toLowerCase()}. You are at ${here.name}.
 You have ${agent.pounds.toFixed(2)} pounds, a debt of ${agent.debt.toFixed(2)} (limit ${agent.creditLimit.toFixed(2)}), energy ${agent.energy} of 100, and ${goods(agent.inventory)}.${bankrupt ? "\nYou are BANKRUPT. You may only move, converse or rest." : ""}
 
-Market prices per unit in pounds: ${RESOURCES.map((r) => `${r} ${state.market[r].price.toFixed(2)} (usually ${state.market[r].basePrice.toFixed(2)}, ${state.market[r].stock} in stock)`).join("; ")}.
+Market prices per unit in pounds: ${RESOURCES.map((r) => `${r} ${state.market[r].price.toFixed(2)} (lately about ${recentAverage(state.market[r]).toFixed(2)}, ${state.market[r].stock} in stock)`).join("; ")}.
 
 People here:
 ${present.map((o) => `- "${o.id}": ${o.name}, ${o.profession.toLowerCase()}${o.status === "bankrupt" ? " (bankrupt)" : ""}. Holds ${goods(o.inventory)}. Your regard for them is ${agent.relationships[o.id] ?? 0} on a scale of -100 to 100.`).join("\n") || "- nobody"}

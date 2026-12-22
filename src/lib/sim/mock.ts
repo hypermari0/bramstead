@@ -45,8 +45,9 @@ function distance(from: LocationId, to: LocationId): number {
   return steps;
 }
 
-function nearestMarket(from: LocationId): LocationId {
-  return [...MARKETS].sort((a, b) => distance(from, a) - distance(from, b))[0]!;
+function nearestMarket(from: LocationId, rng: Rng): LocationId {
+  const nearest = Math.min(...MARKETS.map((market) => distance(from, market)));
+  return rng.pick(MARKETS.filter((market) => distance(from, market) === nearest));
 }
 
 /** Expected profit of one spell of work at today's listed prices. */
@@ -152,7 +153,7 @@ function listOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
     thought: rng.pick([
       "My hands have stopped listening to me. I will sit a while.",
       "Nothing done tired is done well.",
-      "An hour's rest costs less than a day's mistake.",
+      "An hour’s rest costs less than a day’s mistake.",
     ]),
   });
 
@@ -335,7 +336,7 @@ function chooseDestination(
       0,
     );
     if (goods >= 5) {
-      const to = agent.locationId === "wharf" ? "exchange" : nearestMarket(agent.locationId);
+      const to = agent.locationId === "wharf" ? "exchange" : nearestMarket(agent.locationId, rng);
       return { to, score: 0.85, thought: "The goods are bought. Now to find where they are wanted." };
     }
     const cheapest = [...RESOURCES].sort(
@@ -354,7 +355,7 @@ function chooseDestination(
   const made = agent.inventory[trade] - (RULES.hearth[trade] ?? 0) * 2;
   if (made >= 10 || (made >= 4 && !stocked)) {
     return {
-      to: nearestMarket(agent.locationId),
+      to: nearestMarket(agent.locationId, rng),
       score: 0.95,
       thought: rng.pick([
         `I have ${trade} enough to sell. It does no good sitting under a sheet.`,
@@ -365,7 +366,7 @@ function chooseDestination(
   if (!stocked) {
     const missing = RESOURCES.find((r) => agent.inventory[r] < (recipe.inputs[r] ?? 0))!;
     return {
-      to: nearestMarket(agent.locationId),
+      to: nearestMarket(agent.locationId, rng),
       score: 0.9,
       thought: `No ${missing}, no work. I must go and find some.`,
     };
@@ -496,7 +497,7 @@ function gossip(state: TownState, about: Agent, fond: boolean, rng: Rng): string
   if (about.debt > about.creditLimit * 0.5) {
     return rng.pick([
       `${name} is in deeper with the bank than anyone will say aloud. Get your money first.`,
-      `I would not take ${firstName(about)}'s note for a sack of ashes just now.`,
+      `I would not take ${firstName(about)}’s note for a sack of ashes just now.`,
     ]);
   }
   return rng.pick([
@@ -527,7 +528,7 @@ function smallTalk(state: TownState, agent: Agent, other: Agent, warm: boolean, 
   const dear = byRatio[0]!;
   const cheap = byRatio[byRatio.length - 1]!;
   const lines = [
-    `Have you seen what they are asking for ${dear}? It was never so in my father's time.`,
+    `Have you seen what they are asking for ${dear}? It was never so in my father’s time.`,
     `${cap(cheap)} is going for next to nothing. Someone will be sorry they made so much of it.`,
     `If you are holding ${dear}, ${firstName(other)}, I should not wait for Friday.`,
   ];

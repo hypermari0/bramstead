@@ -20,7 +20,7 @@ export class SupabaseStore implements Store {
 
   constructor(url: string, serviceRoleKey: string) {
     this.client = createClient(url, serviceRoleKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
+      auth: { persistSession: false },
     });
   }
 

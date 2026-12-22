@@ -38,7 +38,7 @@ describe("market", () => {
   });
 
   test("money is written in pounds and shillings", () => {
-    assert.equal(formatMoney(12.5), "£12 10s");
+    assert.equal(formatMoney(12.5), "£12\u00a010s");
     assert.equal(formatMoney(0.75), "15s");
     assert.equal(formatMoney(-3), "-£3");
     assert.equal(formatMoney(1234), "£1,234");

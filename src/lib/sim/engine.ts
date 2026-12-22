@@ -510,7 +510,7 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
         changeRegard(other, agent, insulting ? -8 : -2);
         const terms =
           action.side === "buy" ? `offer of ${formatMoney(total)} for` : `price of ${formatMoney(total)} for`;
-        log.add("deal", `${other.name} refused ${agent.name}'s ${terms} ${goods}.`, {
+        log.add("deal", `${other.name} refused ${agent.name}’s ${terms} ${goods}.`, {
           ...at,
           targetId: other.id,
           data,
@@ -558,14 +558,14 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
     case "converse": {
       const other = findAgent(state, action.withAgentId)!;
       const about = action.aboutAgentId ? findAgent(state, action.aboutAgentId) : undefined;
-      const warmth: Record<Tone, number> = { friendly: 7, neutral: 2, hostile: -11 };
+      const warmth: Record<Tone, number> = { friendly: 10, neutral: 2, hostile: -15 };
       agent.energy -= RULES.talkEnergy;
 
       if (about) {
         // Gossip draws two people together and moves opinion of the third.
         changeRegard(agent, other, 3);
         changeRegard(other, agent, 3);
-        changeRegard(other, about, { friendly: 5, neutral: 0, hostile: -7 }[action.tone]);
+        changeRegard(other, about, { friendly: 6, neutral: 0, hostile: -9 }[action.tone]);
       } else {
         changeRegard(agent, other, Math.round(warmth[action.tone] * 0.7));
         changeRegard(other, agent, warmth[action.tone]);
@@ -600,6 +600,7 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
 // ---------------------------------------------------------------------------
 
 interface Tiding {
+  headline: string;
   text: string;
   resource: Resource;
   change: number;
@@ -607,18 +608,18 @@ interface Tiding {
 }
 
 const TIDINGS: Tiding[] = [
-  { text: "Water broke into the lower workings and drowned part of the coal stock.", resource: "coal", change: -16, locationId: "colliery" },
-  { text: "A hard frost had every household burning twice its usual coal.", resource: "coal", change: -13, locationId: "colliery" },
-  { text: "Two boats of sea-coal came up from the river and were sold off cheap.", resource: "coal", change: 13, locationId: "wharf" },
-  { text: "The Navy Board sent an order for iron, to be shipped the same day.", resource: "iron", change: -10, locationId: "wharf" },
-  { text: "The furnace lining cracked and a whole casting was lost.", resource: "iron", change: -8, locationId: "foundry" },
-  { text: "A bankrupt ironmaster's stock was sent down from Shropshire for sale.", resource: "iron", change: 8, locationId: "wharf" },
-  { text: "A Manchester house bought up cloth for the spring fairs.", resource: "cotton", change: -9, locationId: "mill" },
-  { text: "Damp got into the warehouse and spoiled a stack of cotton.", resource: "cotton", change: -7, locationId: "mill" },
-  { text: "A draper from Derby gave up his shop and sold his cloth to the town.", resource: "cotton", change: 7, locationId: "wharf" },
-  { text: "Canal navvies were paid off and drank the Red Lion nearly dry.", resource: "beer", change: -15, locationId: "tavern" },
-  { text: "A warm spell turned a cellar of beer sour.", resource: "beer", change: -11, locationId: "tavern" },
-  { text: "A Burton brewer sent up a boatload of ale to try the market.", resource: "beer", change: 12, locationId: "wharf" },
+  { headline: "Water in the lower workings", text: "Water broke into the lower workings and drowned part of the coal stock.", resource: "coal", change: -16, locationId: "colliery" },
+  { headline: "Hard frost empties the coal yards", text: "A hard frost had every household burning twice its usual coal.", resource: "coal", change: -13, locationId: "colliery" },
+  { headline: "Sea-coal sold off cheap at the Wharf", text: "Two boats of sea-coal came up from the river and were sold off cheap.", resource: "coal", change: 13, locationId: "wharf" },
+  { headline: "Navy Board sends for iron", text: "The Navy Board sent an order for iron, to be shipped the same day.", resource: "iron", change: -10, locationId: "wharf" },
+  { headline: "Furnace lining cracks, casting lost", text: "The furnace lining cracked and a whole casting was lost.", resource: "iron", change: -8, locationId: "foundry" },
+  { headline: "Shropshire iron comes to the hammer", text: "A bankrupt ironmaster’s stock was sent down from Shropshire for sale.", resource: "iron", change: 8, locationId: "wharf" },
+  { headline: "Manchester house buys up our cloth", text: "A Manchester house bought up cloth for the spring fairs.", resource: "cotton", change: -9, locationId: "mill" },
+  { headline: "Damp gets into the cotton", text: "Damp got into the warehouse and spoiled a stack of cotton.", resource: "cotton", change: -7, locationId: "mill" },
+  { headline: "Derby draper sells up", text: "A draper from Derby gave up his shop and sold his cloth to the town.", resource: "cotton", change: 7, locationId: "wharf" },
+  { headline: "Navvies drink the Red Lion dry", text: "Canal navvies were paid off and drank the Red Lion nearly dry.", resource: "beer", change: -15, locationId: "tavern" },
+  { headline: "Warm spell turns the beer", text: "A warm spell turned a cellar of beer sour.", resource: "beer", change: -11, locationId: "tavern" },
+  { headline: "Burton ale arrives by the boatload", text: "A Burton brewer sent up a boatload of ale to try the market.", resource: "beer", change: 12, locationId: "wharf" },
 ];
 
 /** Opens a tick: resets the price comparison and lets the wider world intrude. */
@@ -651,7 +652,7 @@ export function beginTick(state: TownState, log: TickLog): void {
     adjustStock(state.market, tiding.resource, tiding.change);
     log.add("town", tiding.text, {
       locationId: tiding.locationId,
-      data: { resource: tiding.resource, change: tiding.change },
+      data: { headline: tiding.headline, resource: tiding.resource, change: tiding.change },
     });
   }
 }
@@ -731,7 +732,7 @@ function declareBankrupt(state: TownState, agent: Agent, log: TickLog): void {
 /** Townsfolk and distant buyers take goods away, more of them when prices are low. */
 function shipExports(state: TownState, log: TickLog): void {
   const rng = createRng(state.seed, log.tick, "exports");
-  const appetite: Record<Resource, number> = { coal: 0.13, iron: 0.2, cotton: 0.3, beer: 0.13 };
+  const appetite: Record<Resource, number> = { coal: 0.06, iron: 0.18, cotton: 0.3, beer: 0.05 };
   let income = 0;
   for (const resource of RESOURCES) {
     const entry = state.market[resource];

@@ -60,13 +60,13 @@ export function composeGazette(state: TownState): GazetteEdition {
   if (bankruptcies.length > 0) {
     const names = bankruptcies.map((event) => nameOf(event.agentId));
     candidates.push({
-      weight: 100,
+      weight: 1000,
       key: "bankruptcy",
       headline: names.length === 1 ? `${names[0]} is ruined` : `${list(names)} are ruined`,
       lead: `${bankruptcies.map((event) => event.summary).join(" ")} The parish will provide for two days, after which trade may be resumed with what the parish gives and nothing more.`,
     });
   }
-  if (Math.abs(top.change) >= 0.2) {
+  if (Math.abs(top.change) >= 0.25) {
     const label = RESOURCE_LABEL[top.resource];
     const percent = Math.round(Math.abs(top.change) * 100);
     const rose = top.change > 0;
@@ -74,8 +74,18 @@ export function composeGazette(state: TownState): GazetteEdition {
       weight: 40 + percent,
       key: "price",
       headline: rose
-        ? rng.pick([`${capital(label)} runs short and the price runs up`, `Dear ${label}: up ${percent} in the hundred`])
-        : rng.pick([`${capital(label)} goes begging`, `A glut of ${label} brings the price down`]),
+        ? rng.pick([
+            `${capital(label)} runs short and the price runs up`,
+            `Dear ${label}: up ${percent} in the hundred`,
+            `Buyers scramble for the last of the ${label}`,
+            `${capital(label)} at ${formatMoney(top.close)}, and none to spare`,
+          ])
+        : rng.pick([
+            `${capital(label)} goes begging`,
+            `A glut of ${label} brings the price down`,
+            `More ${label} than anyone will buy`,
+            `Cheap ${label} pleases some and ruins others`,
+          ]),
       lead: `${capital(label)} opened at ${formatMoney(top.open)} and closed at ${formatMoney(top.close)}, ${rose ? "a rise" : "a fall"} of ${percent} parts in the hundred between one bell and the next. ${consequence(top.resource, rose)}`,
     });
   }
@@ -100,10 +110,41 @@ export function composeGazette(state: TownState): GazetteEdition {
   if (tidings.length > 0) {
     const event = tidings[0]!;
     candidates.push({
-      weight: 35,
+      weight: 62,
       key: "town",
-      headline: "News from abroad unsettles the market",
+      headline: String(event.data.headline),
       lead: `${event.summary} ${top.change === 0 ? "Prices held steady by evening." : `By evening ${RESOURCE_LABEL[top.resource]} stood at ${formatMoney(top.close)}.`}`,
+    });
+  }
+  const bargain = [...deals].sort((a, b) => Number(b.data.total) - Number(a.data.total))[0];
+  if (bargain) {
+    candidates.push({
+      weight: 20 + Number(bargain.data.total),
+      key: "bargain",
+      headline: rng.pick([
+        `${nameOf(bargain.agentId)} and ${nameOf(bargain.targetId)} do business`,
+        `A bargain struck at ${LOCATIONS.find((l) => l.id === bargain.locationId)?.name ?? "the Wharf"}`,
+      ]),
+      lead: `${bargain.summary} No clerk was present and no toll was taken, which is how both parties prefer it.`,
+    });
+  }
+  const loan = [...loans].sort((a, b) => Number(b.data.amount) - Number(a.data.amount))[0];
+  if (loan) {
+    candidates.push({
+      weight: 30 + Number(loan.data.amount) / 2,
+      key: "loan",
+      headline: `${nameOf(loan.agentId)} goes to the bank`,
+      lead: `${loan.summary} The whole debt now stands at ${formatMoney(Number(loan.data.debt))}, and it grows by two parts in the hundred every evening.`,
+    });
+  }
+  const slander = rumours.find((event) => event.data.tone === "hostile");
+  if (slander) {
+    const about = nameOf(slander.data.aboutId as string);
+    candidates.push({
+      weight: 24 + rng.int(0, 14),
+      key: "slander",
+      headline: rng.pick([`Hard words about ${about}`, `${about} is talked of`]),
+      lead: `${nameOf(slander.agentId)} was heard to tell ${nameOf(slander.targetId)}: “${slander.data.message}” This paper takes no side, and prints it only because everyone has heard it already.`,
     });
   }
   const busiest = [...LOCATIONS]
@@ -138,7 +179,7 @@ export function composeGazette(state: TownState): GazetteEdition {
       beer: "barrels of beer",
     };
     articles.push({
-      heading: "The day's work",
+      heading: "The day’s work",
       body: `Bramstead made ${list([...output].map(([resource, quantity]) => `${quantity} ${units[resource]}`))}.${deals[0] ? ` ${deals[0].summary}` : ""}${refused[0] ? ` ${refused[0].summary}` : ""}`,
     });
   }
@@ -193,7 +234,7 @@ function consequence(resource: Resource, rose: boolean): string {
     ],
     beer: [
       "The colliers have made it known that they will not dig dry.",
-      "The Red Lion was fuller than its keeper's purse.",
+      "The Red Lion was fuller than its keeper’s purse.",
     ],
   };
   return lines[resource][rose ? 0 : 1];

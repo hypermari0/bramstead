@@ -73,7 +73,7 @@ export const LOCATIONS: Location[] = [
     shortName: "Red Lion",
     trade: "Beer, rumour and deals",
     description:
-      "A brewhouse behind and a taproom in front. More of the town's business is settled at its tables than at the Exchange.",
+      "A brewhouse behind and a taproom in front. More of the town’s business is settled at its tables than at the Exchange.",
     produces: "beer",
     marketGoods: ["beer"],
     mapX: 205,
@@ -146,7 +146,7 @@ export interface Recipe {
  * the brewhouse needs cloth for hop sacks and coal for the copper.
  */
 export const RECIPES: Record<Resource, Recipe> = {
-  coal: { locationId: "colliery", output: "coal", yield: 6, inputs: { beer: 1 }, energy: 35 },
+  coal: { locationId: "colliery", output: "coal", yield: 8, inputs: { beer: 1 }, energy: 35 },
   iron: { locationId: "foundry", output: "iron", yield: 4, inputs: { coal: 2 }, energy: 35 },
   cotton: {
     locationId: "mill",
@@ -158,7 +158,7 @@ export const RECIPES: Record<Resource, Recipe> = {
   beer: {
     locationId: "tavern",
     output: "beer",
-    yield: 8,
+    yield: 11,
     inputs: { coal: 1, cotton: 1 },
     energy: 25,
   },
@@ -194,7 +194,7 @@ export const RULES = {
   /** Days a bankrupt spends in the care of the parish. */
   bankruptcyDays: 2,
   parishRelief: 10,
-  allianceAt: 60,
+  allianceAt: 55,
   rivalryAt: -36,
   /** Regard at which an alliance or rivalry is considered over. */
   bondFadesAt: 25,

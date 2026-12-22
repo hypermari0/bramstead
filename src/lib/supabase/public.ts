@@ -8,5 +8,5 @@ export const isSupabaseConfigured = Boolean(url && anonKey);
 
 export function createPublicClient(): SupabaseClient {
   if (!url || !anonKey) throw new Error("Supabase is not configured");
-  return createClient(url, anonKey, { auth: { persistSession: false, autoRefreshToken: false } });
+  return createClient(url, anonKey, { auth: { persistSession: false } });
 }

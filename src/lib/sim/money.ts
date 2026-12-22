@@ -3,7 +3,7 @@ export function toShilling(pounds: number): number {
   return Math.round(pounds * 20) / 20;
 }
 
-/** Formats a sum in the manner of the period: £12 10s, 15s, -£3. */
+/** Formats a sum in the manner of the period: £12 10s, 15s, -£3. The space never breaks across lines. */
 export function formatMoney(pounds: number): string {
   const shillings = Math.round(Math.abs(pounds) * 20);
   const sign = pounds < 0 && shillings > 0 ? "-" : "";
@@ -11,5 +11,5 @@ export function formatMoney(pounds: number): string {
   const rest = shillings % 20;
   if (whole === 0) return `${sign}${rest}s`;
   const grouped = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  return rest === 0 ? `${sign}£${grouped}` : `${sign}£${grouped} ${rest}s`;
+  return rest === 0 ? `${sign}£${grouped}` : `${sign}£${grouped}\u00a0${rest}s`;
 }
