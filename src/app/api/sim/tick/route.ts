@@ -6,6 +6,7 @@ import { TOWN_TAG } from "@/lib/town-source";
 
 // Ten agents deciding one after another can take minutes on a local model.
 export const maxDuration = 300;
+export const dynamic = "force-dynamic";
 
 export async function POST(request: Request): Promise<Response> {
   const refusal = refuseWithoutSecret(request);
