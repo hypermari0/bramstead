@@ -91,7 +91,7 @@ Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `
 
 ## Run the worker on GitHub Actions
 
-`.github/workflows/sim-tick.yml` plays a tick every 15 minutes once it is on the default branch. You can also start one from the Actions tab. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
+`.github/workflows/sim-tick.yml` plays one tick each time it is started. Vercel starts it every 15 minutes, as set in `vercel.json`, and you can also start it from the Actions tab. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
 
 | Secret | | Value |
 | --- | --- | --- |
@@ -104,7 +104,7 @@ Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `
 | `SIM_API_SECRET` | Recommended | The same value as on the site. Needed with `SITE_URL` |
 | `SIM_MODE` | Optional | `llm` if unset. `mock` plays the scripted policy, with no model |
 
-Do not run `npm run sim:loop` against the same database at the same time. GitHub may start scheduled runs late or skip some when it is busy, and it turns the schedule off after 60 days without activity in a public repository. In a public repository, the run logs are public too.
+Do not run `npm run sim:loop` against the same database at the same time. On Vercel's free plan, a run may start up to 15 minutes late. To pause the town, run `vercel schedules disable sim-tick`. In a public repository, the run logs are public too.
 
 ## Deploy to Vercel
 
@@ -112,6 +112,7 @@ Import the repository into the project that owns the database, which supplies `D
 
 | Variable | Needed for |
 | --- | --- |
+| `GITHUB_DISPATCH_TOKEN` | Starting the scheduled ticks. A fine-grained GitHub token for this repository only, with **Actions: Read and write**. When it expires, the town stops |
 | `SIM_API_SECRET` | Letting the worker tell the site about new ticks. Without it, the site can be up to 15 minutes behind |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_REASONING_EFFORT`, `SIM_MODE` | Only for the tick route with a model |
 

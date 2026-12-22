@@ -1,9 +1,7 @@
 name: Simulation tick
 
 on:
-  schedule:
-    # Every 15 minutes, off the quarter hours, when GitHub is busiest and drops runs.
-    - cron: "7,22,37,52 * * * *"
+  # Vercel Schedules starts a run every 15 minutes. See src/app/api/sim/schedule/route.ts.
   workflow_dispatch: {}
 
 permissions:
