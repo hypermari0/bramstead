@@ -1,0 +1,43 @@
+name: Simulation tick
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+# One tick at a time. A run that starts early waits for the current one to save.
+concurrency:
+  group: bramstead-sim-tick
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+      - run: npm ci
+      - name: Play one tick
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          LLM_BASE_URL: ${{ secrets.LLM_BASE_URL }}
+          LLM_API_KEY: ${{ secrets.LLM_API_KEY }}
+          LLM_MODEL: ${{ secrets.LLM_MODEL }}
+          LLM_REASONING_EFFORT: ${{ secrets.LLM_REASONING_EFFORT }}
+          SIM_MODE: ${{ secrets.SIM_MODE || 'llm' }}
+          SITE_URL: ${{ secrets.SITE_URL }}
+          SIM_API_SECRET: ${{ secrets.SIM_API_SECRET }}
+        run: |
+          # Without a database the worker would save to a local file that is lost with the runner.
+          if [ -z "$DATABASE_URL" ]; then
+            echo "::error::The DATABASE_URL secret is not set"
+            exit 1
+          fi
+          npm run sim:tick

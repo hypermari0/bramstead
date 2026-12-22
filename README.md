@@ -83,6 +83,23 @@ Each tick makes ten model calls, one after another, so that each person sees wha
 
 Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `.sim/town.json`, which is handy for trying out a model. The site does not read that file.
 
+## Run the worker on GitHub Actions
+
+`.github/workflows/sim-tick.yml` plays a tick every 15 minutes once it is on the default branch. You can also start one from the Actions tab. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
+
+| Secret | | Value |
+| --- | --- | --- |
+| `DATABASE_URL` | Required | The Neon connection string. Without it the run fails and nothing is played |
+| `LLM_BASE_URL` | Required | The model endpoint, including `/v1`. GitHub must be able to reach it, so not a local network address |
+| `LLM_API_KEY` | Required | The key for that endpoint |
+| `LLM_MODEL` | Required | The model's id |
+| `LLM_REASONING_EFFORT` | Recommended | `low`. Slower ticks may hit the ten-minute limit |
+| `SITE_URL` | Recommended | The deployed site, so that it shows each tick at once |
+| `SIM_API_SECRET` | Recommended | The same value as on the site. Needed with `SITE_URL` |
+| `SIM_MODE` | Optional | `llm` if unset. `mock` plays the scripted policy, with no model |
+
+Do not run `npm run sim:loop` against the same database at the same time. GitHub may start scheduled runs late or skip some when it is busy, and it turns the schedule off after 60 days without activity in a public repository. In a public repository, the run logs are public too.
+
 ## Deploy to Vercel
 
 Import the repository into the project that owns the database, which supplies `DATABASE_URL`. Then set:
