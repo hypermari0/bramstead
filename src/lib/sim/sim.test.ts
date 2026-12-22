@@ -1,0 +1,239 @@
+import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import { after, before, describe, test } from "node:test";
+import { applyAction, checkInvariants, endTick, findAgent, TickLog } from "./engine";
+import { createLlmDecider, extractJson, readLlmConfig } from "./llm";
+import { quoteBuy, quoteSell, unitPrice } from "./market";
+import { formatMoney } from "./money";
+import { createInitialState } from "./seed";
+import { runMockTick, runTick } from "./simulate";
+import { RESOURCES, type TownState } from "./types";
+import { LOCATIONS, nextStep } from "./world";
+import { readSimMode } from "./worker";
+
+function act(state: TownState, agentId: string, action: unknown) {
+  const log = new TickLog(state.tick + 1);
+  return { result: applyAction(state, agentId, action, log), log };
+}
+
+describe("market", () => {
+  test("scarcity raises prices and surplus lowers them", () => {
+    const { coal } = createInitialState().market;
+    assert.ok(unitPrice(coal, 5) > unitPrice(coal, coal.targetStock));
+    assert.ok(unitPrice(coal, coal.targetStock * 2) < unitPrice(coal, coal.targetStock));
+  });
+
+  test("buying and selling back on the same spot never pays", () => {
+    for (const location of LOCATIONS) {
+      for (const resource of location.marketGoods) {
+        for (const quantity of [1, 5, 20]) {
+          const { market } = createInitialState();
+          const cost = quoteBuy(market, resource, quantity, location.id);
+          market[resource].stock -= quantity;
+          assert.ok(quoteSell(market, resource, quantity, location.id) <= cost, `${resource} at ${location.id}`);
+        }
+      }
+    }
+  });
+
+  test("money is written in pounds and shillings", () => {
+    assert.equal(formatMoney(12.5), "£12 10s");
+    assert.equal(formatMoney(0.75), "15s");
+    assert.equal(formatMoney(-3), "-£3");
+    assert.equal(formatMoney(1234), "£1,234");
+  });
+});
+
+describe("engine", () => {
+  test("every place can be reached from every other", () => {
+    for (const from of LOCATIONS) {
+      for (const to of LOCATIONS) {
+        if (from.id !== to.id) assert.ok(nextStep(from.id, to.id));
+      }
+    }
+  });
+
+  test("a trade moves money, goods, stock and price together", () => {
+    const state = createInitialState();
+    const eliza = findAgent(state, "eliza-marlowe")!;
+    const total = eliza.pounds + state.treasury;
+    const price = state.market.coal.price;
+    const { result } = act(state, eliza.id, { type: "buy", resource: "coal", quantity: 10 });
+    assert.ok(result.ok);
+    assert.equal(eliza.inventory.coal, 10);
+    assert.equal(state.market.coal.stock, 34);
+    assert.ok(state.market.coal.price > price);
+    assert.ok(Math.abs(eliza.pounds + state.treasury - total) < 1e-9);
+  });
+
+  test("work needs materials", () => {
+    const state = createInitialState();
+    const abigail = findAgent(state, "abigail-stokes")!;
+    assert.ok(act(state, abigail.id, { type: "produce" }).result.ok);
+    assert.equal(abigail.inventory.iron, 0);
+    const second = act(state, abigail.id, { type: "produce" }).result;
+    assert.deepEqual(second, { ok: false, reason: "the work needs 1 ton of coal" });
+  });
+
+  test("the bank lends only at the Exchange and only up to the limit", () => {
+    const state = createInitialState();
+    assert.ok(!act(state, "silas-crowther", { type: "borrow", amount: 5 }).result.ok);
+    assert.ok(!act(state, "edmund-fairleigh", { type: "borrow", amount: 121 }).result.ok);
+    assert.ok(act(state, "edmund-fairleigh", { type: "borrow", amount: 120 }).result.ok);
+    assert.equal(findAgent(state, "edmund-fairleigh")!.debt, 120);
+    assert.equal(state.treasury, 480);
+  });
+
+  test("a bargain far from the listed price is refused and resented", () => {
+    const state = createInitialState();
+    const josiah = findAgent(state, "josiah-thackeray")!;
+    const regard = josiah.relationships["nathaniel-birch"]!;
+    const { log } = act(state, "nathaniel-birch", {
+      type: "negotiate", withAgentId: josiah.id, side: "buy", resource: "coal", quantity: 2, unitPrice: 0.05,
+    });
+    assert.equal(log.events[0]?.data.accepted, false);
+    assert.equal(josiah.inventory.coal, 8);
+    assert.ok(josiah.relationships["nathaniel-birch"]! < regard);
+  });
+
+  test("malformed and unlawful actions change nothing", () => {
+    const state = createInitialState();
+    const snapshot = JSON.stringify(state);
+    const attempts: unknown[] = [
+      undefined, "produce", [], {}, { type: "mint", pounds: 5 },
+      { type: "move", to: "london" }, { type: "move", to: "exchange" },
+      { type: "buy", resource: "gold", quantity: 1 },
+      { type: "buy", resource: "coal", quantity: 1.5 },
+      { type: "buy", resource: "coal", quantity: Number.NaN },
+      { type: "sell", resource: "coal", quantity: -3 },
+      { type: "repay", amount: Number.POSITIVE_INFINITY },
+      { type: "converse", withAgentId: "eliza-marlowe", message: "Hello" },
+      { type: "converse", withAgentId: "josiah-thackeray", message: "   " },
+      { type: "negotiate", withAgentId: "nathaniel-birch", side: "buy", resource: "coal", quantity: 1, unitPrice: 1 },
+    ];
+    for (const attempt of attempts) {
+      const { result, log } = act(state, "nathaniel-birch", attempt);
+      assert.ok(!result.ok, JSON.stringify(attempt));
+      assert.equal(log.events[0]?.type, "refused");
+    }
+    assert.equal(JSON.stringify(state), snapshot);
+  });
+
+  test("debt beyond the limit ends in bankruptcy, then discharge", () => {
+    let state = createInitialState();
+    const nathaniel = findAgent(state, "nathaniel-birch")!;
+    Object.assign(nathaniel, { pounds: 0, debt: nathaniel.creditLimit });
+    const log = new TickLog(4);
+    endTick(state, log);
+    state.tick = 4;
+    assert.equal(nathaniel.status, "bankrupt");
+    assert.equal(nathaniel.debt, 0);
+    assert.equal(nathaniel.inventory.coal, 0);
+    assert.ok(log.events.some((event) => event.type === "bankruptcy"));
+    assert.ok(!act(state, nathaniel.id, { type: "produce" }).result.ok);
+
+    while (state.tick < 13) state = runMockTick(state).state;
+    assert.equal(findAgent(state, nathaniel.id)!.status, "active");
+  });
+
+  test("a tick leaves the state it was given untouched", () => {
+    const state = createInitialState();
+    const snapshot = JSON.stringify(state);
+    runMockTick(state);
+    assert.equal(JSON.stringify(state), snapshot);
+  });
+
+  test("a year of any seed keeps every promise", () => {
+    for (const seed of [3, 1790]) {
+      let state = createInitialState(seed);
+      for (let i = 0; i < 1460; i++) {
+        state = runMockTick(state).state;
+        assert.deepEqual(checkInvariants(state), [], `seed ${seed}, tick ${state.tick}`);
+      }
+    }
+  });
+});
+
+describe("language model", () => {
+  let server: Server;
+  let answer: (body: { messages: { content: string }[]; response_format?: unknown }) => { status: number; content: string };
+  let calls = 0;
+  let baseUrl = "";
+
+  before(async () => {
+    server = createServer((request, response) => {
+      let text = "";
+      request.on("data", (chunk) => (text += chunk));
+      request.on("end", () => {
+        calls += 1;
+        const { status, content } = answer(JSON.parse(text));
+        response.writeHead(status, { "content-type": "application/json" });
+        response.end(JSON.stringify({ choices: [{ message: { content } }] }));
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    baseUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1`;
+  });
+  after(() => void server.close());
+
+  const config = () => ({ baseUrl, apiKey: null, model: "test", timeoutMs: 5000 });
+
+  test("replies are read through reasoning blocks and code fences", () => {
+    assert.deepEqual(extractJson('<think>{"a": 1}</think>```json\n{"thought": "a } b", "action": {"type": "rest"}}\n```'), {
+      thought: "a } b",
+      action: { type: "rest" },
+    });
+    assert.throws(() => extractJson("I would rather not."));
+  });
+
+  test("the model's choices are applied through the engine", async () => {
+    answer = () => ({ status: 200, content: '{"thought": "I shall sit.", "action": {"type": "rest"}}' });
+    const result = await runTick(createInitialState(), createLlmDecider(config()).decide);
+    assert.equal(result.sources.llm, 10);
+    assert.equal(result.events.filter((event) => event.type === "rest").length, 10);
+    assert.ok(result.state.agents.every((agent) => agent.thoughts.at(-1)?.text === "I shall sit."));
+  });
+
+  test("a model that grants itself money gets nothing", async () => {
+    answer = () => ({ status: 200, content: '{"thought": "Rich!", "action": {"type": "grant", "pounds": 9999}}' });
+    const start = createInitialState();
+    const result = await runTick(start, createLlmDecider(config()).decide);
+    assert.equal(result.refused, 10);
+    assert.deepEqual(result.state.agents.map((agent) => agent.pounds), start.agents.map((agent) => agent.pounds));
+  });
+
+  test("servers without structured output are asked again plainly", async () => {
+    answer = (body) =>
+      body.response_format
+        ? { status: 400, content: "" }
+        : { status: 200, content: '{"thought": "", "action": {"type": "rest"}}' };
+    const result = await runTick(createInitialState(), createLlmDecider(config()).decide);
+    assert.equal(result.sources.llm, 10);
+  });
+
+  test("a dead endpoint costs two calls, and the mock policy finishes the tick", async () => {
+    answer = () => ({ status: 500, content: "" });
+    calls = 0;
+    const llm = createLlmDecider(config());
+    const result = await runTick(createInitialState(), llm.decide);
+    assert.equal(calls, 2);
+    assert.equal(llm.problems.length, 2);
+    assert.equal(result.sources.fallback, 10);
+    assert.deepEqual(checkInvariants(result.state), []);
+  });
+
+  test("the mode follows the environment", () => {
+    const llm = { LLM_BASE_URL: "http://spark.local:8000/v1/", LLM_MODEL: "muse-glimmer" };
+    assert.equal(readSimMode({}).kind, "mock");
+    assert.equal(readSimMode(llm).kind, "llm");
+    assert.equal(readSimMode({ ...llm, SIM_MODE: "mock" }).kind, "mock");
+    assert.throws(() => readSimMode({ SIM_MODE: "llm" }));
+    assert.throws(() => readSimMode({ SIM_MODE: "lmm" }));
+    assert.equal(readLlmConfig(llm)?.baseUrl, "http://spark.local:8000/v1");
+  });
+});
+
+test("all goods are priced", () => {
+  assert.deepEqual(Object.keys(createInitialState().market).sort(), [...RESOURCES].sort());
+});
