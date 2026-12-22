@@ -81,7 +81,6 @@ function StatusBadge() {
   const now = useNow();
   const looks = {
     demo: { dot: "bg-ember", label: "Demo mode" },
-    connecting: { dot: "bg-ash", label: "Live, connecting" },
     live: { dot: "bg-moss", label: "Live" },
     lost: { dot: "bg-rust", label: "Live, connection lost" },
   } as const;

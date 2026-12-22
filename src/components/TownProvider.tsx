@@ -11,13 +11,13 @@ import {
 } from "react";
 import { runMockTick } from "@/lib/sim/simulate";
 import type { Agent, Location, LocationId } from "@/lib/sim/types";
-import type { TownSnapshot } from "@/lib/supabase/town";
+import type { TownSnapshot } from "@/lib/db/town";
 import type { InitialTown, Source } from "@/lib/town-source";
 
 const DEMO_TICK_MS = 7_000;
-const LIVE_POLL_MS = 30_000;
+const LIVE_POLL_MS = 60_000;
 
-export type Connection = "demo" | "connecting" | "live" | "lost";
+export type Connection = "demo" | "live" | "lost";
 
 interface TownContext {
   snapshot: TownSnapshot;
@@ -43,7 +43,7 @@ export function TownProvider({ initial, children }: { initial: InitialTown; chil
   const { source } = initial;
   const isLive = source.kind === "live";
   const [snapshot, setSnapshot] = useState(initial.snapshot);
-  const [connection, setConnection] = useState<Connection>(isLive ? "connecting" : "demo");
+  const [connection, setConnection] = useState<Connection>(isLive ? "live" : "demo");
   const [selectedAgentId, selectAgent] = useState<string | null>(null);
   const [place, setPlace] = useState<LocationId | null>(null);
 
@@ -57,47 +57,29 @@ export function TownProvider({ initial, children }: { initial: InitialTown; chil
 
   useEffect(() => {
     if (!isLive) return;
-    let stopped = false;
-    let cleanup = () => {};
-
-    void (async () => {
-      const [{ createPublicClient }, { loadTown }] = await Promise.all([
-        import("@/lib/supabase/public"),
-        import("@/lib/supabase/town"),
-      ]);
-      if (stopped) return;
-      const client = createPublicClient();
-
-      const refresh = async () => {
-        try {
-          const next = await loadTown(client);
-          if (stopped) return;
-          // A slow answer must never replace a newer one.
-          setSnapshot((current) => (next.state.tick >= current.state.tick ? next : current));
-          setConnection("live");
-        } catch {
-          if (!stopped) setConnection("lost");
-        }
-      };
-
-      const channel = client
-        .channel("town")
-        .on("postgres_changes", { event: "UPDATE", schema: "public", table: "world_state" }, () => void refresh())
-        .subscribe((status) => {
-          // Ticks may have passed between the page being served and this moment.
-          if (!stopped && status === "SUBSCRIBED") void refresh();
-        });
-      // Realtime may be unavailable or drop quietly, so the town is also checked on a timer.
-      const timer = setInterval(() => void refresh(), LIVE_POLL_MS);
-      cleanup = () => {
-        clearInterval(timer);
-        void client.removeChannel(channel);
-      };
-    })();
-
+    const request = new AbortController();
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const response = await fetch("/api/town", { signal: request.signal });
+        if (!response.ok) throw new Error(`The town answered ${response.status}`);
+        const next = (await response.json()) as TownSnapshot;
+        // A slow answer must never replace a newer one.
+        setSnapshot((current) => (next.state.tick >= current.state.tick ? next : current));
+        setConnection("live");
+      } catch {
+        if (!request.signal.aborted) setConnection("lost");
+      }
+    };
+    // The page itself may have been cached before the latest tick.
+    void refresh();
+    const timer = setInterval(() => void refresh(), LIVE_POLL_MS);
+    const onVisible = () => void refresh();
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
-      stopped = true;
-      cleanup();
+      request.abort();
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
     };
   }, [isLive]);
 

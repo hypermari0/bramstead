@@ -1,7 +1,7 @@
--- Bramstead: schema, public read access and the worker's commit function.
+-- Bramstead: schema and the worker's commit function. For Postgres 15 or later.
 --
--- Anyone may read every table. Only the service role, which the simulation
--- worker uses, may write.
+-- Browsers never connect to the database. The site's server and the worker use
+-- the owner's connection string, and the public reads the town through /api/town.
 
 create table public.locations (
   id           text primary key,
@@ -94,7 +94,7 @@ create table public.gazette_editions (
   created_at timestamptz not null default now()
 );
 
--- One row. Its tick is what the site listens to and what guards against two
+-- One row. Its tick guards against two
 -- workers advancing the town at once.
 create table public.world_state (
   id         smallint primary key default 1 check (id = 1),
@@ -114,27 +114,15 @@ create index events_location_idx on public.events (location_id, tick desc);
 
 -- Access -------------------------------------------------------------------
 
-do $$
-declare
-  t text;
-begin
-  foreach t in array array[
-    'world_state', 'locations', 'agents', 'market_prices',
-    'events', 'conversations', 'gazette_editions'
-  ] loop
-    execute format('alter table public.%I enable row level security', t);
-    execute format('revoke all on public.%I from anon, authenticated', t);
-    execute format('grant select on public.%I to anon, authenticated', t);
-    execute format('grant select, insert, update, delete on public.%I to service_role', t);
-    execute format(
-      'create policy "Public read" on public.%I for select to anon, authenticated using (true)', t
-    );
-    execute format(
-      'create policy "Service role writes" on public.%I for all to service_role using (true) with check (true)', t
-    );
-  end loop;
-end
-$$;
+-- Row level security is on with no policies, so any role other than the owner
+-- sees nothing, even if it is later granted access to the schema by mistake.
+alter table public.locations enable row level security;
+alter table public.agents enable row level security;
+alter table public.market_prices enable row level security;
+alter table public.events enable row level security;
+alter table public.conversations enable row level security;
+alter table public.gazette_editions enable row level security;
+alter table public.world_state enable row level security;
 
 -- Saving a tick --------------------------------------------------------------
 
@@ -193,16 +181,4 @@ begin
 end
 $$;
 
-revoke all on function public.commit_tick(integer, jsonb) from public, anon, authenticated;
-grant execute on function public.commit_tick(integer, jsonb) to service_role;
-
--- Realtime -------------------------------------------------------------------
-
--- The site subscribes to this one row and reloads the town when it changes.
-do $$
-begin
-  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
-    alter publication supabase_realtime add table public.world_state;
-  end if;
-end
-$$;
+revoke all on function public.commit_tick(integer, jsonb) from public;

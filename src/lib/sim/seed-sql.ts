@@ -7,7 +7,7 @@ import {
   marketRow,
   worldRow,
   type Row,
-} from "../supabase/rows";
+} from "../db/rows";
 import { createInitialState } from "./seed";
 import { RESOURCES } from "./types";
 import { LOCATIONS } from "./world";

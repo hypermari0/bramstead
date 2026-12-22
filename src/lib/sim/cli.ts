@@ -1,17 +1,18 @@
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { setUpDatabase } from "../db/setup";
 import { dateLabel, dayOfTick, phaseOfTick, TICKS_PER_DAY } from "./calendar";
 import { applyAction, checkInvariants, netWorth, TickLog, totalDebt } from "./engine";
 import { formatMoney } from "./money";
 import { createInitialState } from "./seed";
 import { buildSeedSql } from "./seed-sql";
 import { runTick } from "./simulate";
-import { FileStore, supabaseStoreFromEnv, type Store } from "./store";
+import { FileStore, databaseStoreFromEnv, type Store } from "./store";
 import { RESOURCES, type TownState } from "./types";
-import { advanceTown, readSimMode, type TickReport } from "./worker";
+import { advanceTown, notifySite, readSimMode, type TickReport } from "./worker";
 
-const SEED_PATH = resolve("supabase/seed.sql");
+const SEED_PATH = resolve("db/seed.sql");
 
 function loadEnv(): void {
   // Earlier files win, and variables already in the shell win over both.
@@ -21,7 +22,12 @@ function loadEnv(): void {
 }
 
 function openStore(): Store {
-  return supabaseStoreFromEnv(process.env) ?? new FileStore(resolve(".sim/town.json"));
+  return databaseStoreFromEnv(process.env) ?? new FileStore(resolve(".sim/town.json"));
+}
+
+async function tellSite(): Promise<void> {
+  const problem = await notifySite(process.env);
+  if (problem) console.warn(`  the site was not told: ${problem}`);
 }
 
 function printReport(report: TickReport): void {
@@ -39,12 +45,13 @@ async function tick(): Promise<void> {
   console.log(`Store: ${store.name}. Minds: ${mode.kind === "llm" ? mode.config.model : "mock"}.`);
   const { report, result } = await advanceTown(store, mode);
   printReport(report);
+  await tellSite();
   for (const event of result.events) console.log(`  - ${event.summary}`);
 }
 
 async function loop(): Promise<void> {
   const flag = process.argv.indexOf("--interval");
-  const seconds = Number(flag > -1 ? process.argv[flag + 1] : (process.env.SIM_INTERVAL_SECONDS ?? 60));
+  const seconds = Number(flag > -1 ? process.argv[flag + 1] : (process.env.SIM_INTERVAL_SECONDS || 900));
   if (!Number.isFinite(seconds) || seconds < 1) throw new Error("The interval must be at least 1 second");
 
   const store = openStore();
@@ -68,6 +75,7 @@ async function loop(): Promise<void> {
     const started = Date.now();
     try {
       printReport((await advanceTown(store, mode)).report);
+      await tellSite();
     } catch (error) {
       // The town is only saved whole, so a failed tick can simply be tried again.
       console.error(`Tick failed: ${error instanceof Error ? error.message : String(error)}`);
@@ -151,7 +159,7 @@ async function dryRun(): Promise<void> {
   check("unlawful actions are refused and change nothing", accepted.length === 0 && JSON.stringify(cheat) === untouched);
 
   const sql = existsSync(SEED_PATH) ? await readFile(SEED_PATH, "utf8") : "";
-  check("supabase/seed.sql matches the simulation's opening state", sql === buildSeedSql());
+  check("db/seed.sql matches the simulation's opening state", sql === buildSeedSql());
 
   if (failures.length > 0) {
     console.error(`\nDry run failed: ${failures.length} check(s).`);
@@ -172,12 +180,19 @@ async function main(): Promise<void> {
       return loop();
     case "dry-run":
       return dryRun();
+    case "db-setup": {
+      loadEnv();
+      const url = process.env.DATABASE_URL_UNPOOLED || process.env.DATABASE_URL;
+      if (!url) throw new Error("DATABASE_URL is not set");
+      for (const step of await setUpDatabase(url)) console.log(step);
+      return;
+    }
     case "write-seed":
       await writeFile(SEED_PATH, buildSeedSql());
       console.log(`Wrote ${SEED_PATH}`);
       return;
     default:
-      throw new Error("Usage: cli.ts tick | loop [--interval seconds] | dry-run | write-seed");
+      throw new Error("Usage: cli.ts tick | loop [--interval seconds] | dry-run | db-setup | write-seed");
   }
 }
 

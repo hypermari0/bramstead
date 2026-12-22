@@ -1,4 +1,4 @@
-import type { Mind } from "../supabase/rows";
+import type { Mind } from "../db/rows";
 import { dateLabel, dayOfTick, phaseOfTick } from "./calendar";
 import { checkInvariants } from "./engine";
 import { createLlmDecider, polishGazette, readLlmConfig, type LlmConfig } from "./llm";
@@ -40,6 +40,25 @@ export interface TickReport {
   refused: number;
   gazette: string | null;
   problems: string[];
+}
+
+/**
+ * Tells the site that the town has changed. The tick is already saved, so a
+ * failure only means the site catches up later. Returns what went wrong, if anything.
+ */
+export async function notifySite(env: Record<string, string | undefined>): Promise<string | null> {
+  const site = env.SITE_URL?.trim().replace(/\/+$/, "");
+  if (!site) return null;
+  try {
+    const response = await fetch(`${site}/api/town/refresh`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.SIM_API_SECRET ?? ""}` },
+      signal: AbortSignal.timeout(15_000),
+    });
+    return response.ok ? null : `${site} answered ${response.status}`;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 /** Loads the town, plays one tick and saves it. */

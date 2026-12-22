@@ -4,7 +4,7 @@
   "private": true,
   "description": "Persistent Industrial Revolution AI agent town simulation",
   "engines": {
-    "node": ">=20.12.0"
+    "node": ">=22"
   },
   "scripts": {
     "dev": "next dev",
@@ -15,10 +15,11 @@
     "sim:tick": "tsx src/lib/sim/cli.ts tick",
     "sim:loop": "tsx src/lib/sim/cli.ts loop",
     "sim:dry-run": "tsx src/lib/sim/cli.ts dry-run",
+    "db:setup": "tsx src/lib/sim/cli.ts db-setup",
     "db:seed:generate": "tsx src/lib/sim/cli.ts write-seed"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.121.0",
+    "@neondatabase/serverless": "^1.2.2",
     "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

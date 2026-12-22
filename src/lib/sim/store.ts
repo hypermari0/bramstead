@@ -1,8 +1,7 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { tickPayload, type Mind } from "../supabase/rows";
-import { loadTown } from "../supabase/town";
+import type { Mind } from "../db/rows";
+import { commitTick, loadTown } from "../db/town";
 import { createInitialState } from "./seed";
 import type { TickResult } from "./simulate";
 import type { TownState } from "./types";
@@ -14,30 +13,21 @@ export interface Store {
   commit(previousTick: number, result: TickResult, mind: Mind): Promise<void>;
 }
 
-export class SupabaseStore implements Store {
-  readonly name = "Supabase";
-  private readonly client: SupabaseClient;
+export class DatabaseStore implements Store {
+  readonly name = "database";
 
-  constructor(url: string, serviceRoleKey: string) {
-    this.client = createClient(url, serviceRoleKey, {
-      auth: { persistSession: false },
-    });
-  }
+  constructor(private readonly url: string) {}
 
   async load(): Promise<TownState> {
-    return (await loadTown(this.client)).state;
+    return (await loadTown(this.url)).state;
   }
 
   async commit(previousTick: number, result: TickResult, mind: Mind): Promise<void> {
-    const { error } = await this.client.rpc("commit_tick", {
-      expected_tick: previousTick,
-      payload: tickPayload(result, mind),
-    });
-    if (error) throw new Error(`Could not save tick ${result.state.tick}: ${error.message}`);
+    await commitTick(this.url, previousTick, result, mind);
   }
 }
 
-/** Keeps the town in a local file, for running the worker before Supabase is set up. */
+/** Keeps the town in a local file, for running the worker before a database is set up. */
 export class FileStore implements Store {
   readonly name: string;
 
@@ -62,8 +52,6 @@ export class FileStore implements Store {
   }
 }
 
-export function supabaseStoreFromEnv(env: Record<string, string | undefined>): SupabaseStore | null {
-  const url = env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = env.SUPABASE_SERVICE_ROLE_KEY;
-  return url && key ? new SupabaseStore(url, key) : null;
+export function databaseStoreFromEnv(env: Record<string, string | undefined>): DatabaseStore | null {
+  return env.DATABASE_URL ? new DatabaseStore(env.DATABASE_URL) : null;
 }

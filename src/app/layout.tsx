@@ -19,6 +19,9 @@ export const metadata: Metadata = {
     "A small English industrial town of the 1790s, lived in by ten autonomous agents. Watch them work, trade, quarrel and go bankrupt.",
 };
 
+// Rebuilding a page is cheap: the town itself comes from a cache that the worker clears.
+export const revalidate = 60;
+
 export const viewport: Viewport = { themeColor: "#13171b" };
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
