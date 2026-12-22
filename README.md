@@ -69,7 +69,7 @@ The worker needs an OpenAI-compatible endpoint, such as an AI gateway or a DGX S
 LLM_BASE_URL=https://gateway.example.com/v1   # or http://spark.local:8000/v1
 LLM_MODEL=meta-models/Muse-Glimmer-1.5-30B    # the id listed at $LLM_BASE_URL/models
 LLM_API_KEY=                 # only if the server asks for one
-LLM_REASONING_EFFORT=low     # about 80 seconds a tick, against nine minutes without it
+LLM_REASONING_EFFORT=medium  # about three minutes a tick, against nine without it
 SIM_MODE=llm
 SITE_URL=https://your-site   # so the site shows each tick at once
 SIM_API_SECRET=              # the same value as on the site
@@ -93,7 +93,7 @@ Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `
 | `LLM_BASE_URL` | Required | The model endpoint, including `/v1`. GitHub must be able to reach it, so not a local network address |
 | `LLM_API_KEY` | Required | The key for that endpoint |
 | `LLM_MODEL` | Required | The model's id |
-| `LLM_REASONING_EFFORT` | Recommended | `low`. Slower ticks may hit the ten-minute limit |
+| `LLM_REASONING_EFFORT` | Recommended | `medium`. Without it, ticks may hit the ten-minute limit |
 | `SITE_URL` | Recommended | The deployed site, so that it shows each tick at once |
 | `SIM_API_SECRET` | Recommended | The same value as on the site. Needed with `SITE_URL` |
 | `SIM_MODE` | Optional | `llm` if unset. `mock` plays the scripted policy, with no model |
@@ -115,4 +115,4 @@ You can also trigger a tick through the site:
 curl -X POST https://your-site/api/sim/tick -H "Authorization: Bearer $SIM_API_SECRET"
 ```
 
-The route may run for five minutes, so keep the reasoning effort low. Vercel cannot reach a model on your local network. For that, use `npm run sim:loop` on a machine that can.
+The route may run for five minutes. A tick takes about three at medium effort, so use `low` there if ticks are cut off. Vercel cannot reach a model on your local network. For that, use `npm run sim:loop` on a machine that can.
