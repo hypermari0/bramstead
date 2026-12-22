@@ -1,9 +1,9 @@
 /**
- * Client for any OpenAI-compatible chat endpoint. In production this is meant
- * to be Muse Glimmer served from a local DGX Spark.
+ * Client for any OpenAI-compatible chat endpoint. The town is meant to be
+ * played by Muse Glimmer.
  */
 import { dateLabel, dayOfTick, phaseOfTick } from "./calendar";
-import { carried, findAgent, outputOf } from "./engine";
+import { carried, findAgent, outputOf, validateAction } from "./engine";
 import { quoteBuy, quoteSell, recentAverage } from "./market";
 import { decideMock } from "./mock";
 import { formatMoney } from "./money";
@@ -14,6 +14,8 @@ export interface LlmConfig {
   baseUrl: string;
   apiKey: string | null;
   model: string;
+  /** Sent as `reasoning_effort` when set. Reasoning models are slow without it. */
+  reasoningEffort: string | null;
   timeoutMs: number;
 }
 
@@ -23,7 +25,13 @@ export function readLlmConfig(env: Env): LlmConfig | null {
   const baseUrl = env.LLM_BASE_URL?.trim().replace(/\/+$/, "");
   const model = env.LLM_MODEL?.trim();
   if (!baseUrl || !model) return null;
-  return { baseUrl, model, apiKey: env.LLM_API_KEY?.trim() || null, timeoutMs: 90_000 };
+  return {
+    baseUrl,
+    model,
+    apiKey: env.LLM_API_KEY?.trim() || null,
+    reasoningEffort: env.LLM_REASONING_EFFORT?.trim() || null,
+    timeoutMs: 90_000,
+  };
 }
 
 interface Message {
@@ -32,7 +40,7 @@ interface Message {
 }
 
 export async function chat(config: LlmConfig, messages: Message[]): Promise<string> {
-  const send = (structured: boolean) =>
+  const send = (withOptions: boolean) =>
     fetch(`${config.baseUrl}/chat/completions`, {
       method: "POST",
       headers: {
@@ -44,13 +52,14 @@ export async function chat(config: LlmConfig, messages: Message[]): Promise<stri
         messages,
         temperature: 0.8,
         stream: false,
-        ...(structured ? { response_format: { type: "json_object" } } : {}),
+        ...(withOptions ? { response_format: { type: "json_object" } } : {}),
+        ...(withOptions && config.reasoningEffort ? { reasoning_effort: config.reasoningEffort } : {}),
       }),
       signal: AbortSignal.timeout(config.timeoutMs),
     });
 
   let response = await send(true);
-  // Some local servers reject response_format. The prompt asks for JSON anyway.
+  // Some servers reject these options. The prompt asks for JSON anyway.
   if (response.status === 400 || response.status === 422) response = await send(false);
   if (!response.ok) throw new Error(`The model endpoint answered ${response.status}`);
 
@@ -137,8 +146,11 @@ function situation(state: TownState, agentId: string): string {
   if (!bankrupt && here.produces) {
     const recipe = RECIPES[here.produces];
     const ready = RESOURCES.every((r) => agent.inventory[r] >= (recipe.inputs[r] ?? 0));
-    if (ready && agent.energy >= recipe.energy) can.push(`produce ${here.produces} (uses ${recipe.energy} energy)`);
-    else can.push(`not produce, because you lack ${ready ? "the energy" : "the materials"}`);
+    if (validateAction(state, agent, { type: "produce" }) === null) {
+      can.push(`produce ${here.produces} (uses ${recipe.energy} energy)`);
+    } else if (!ready) can.push("not produce, because you lack the materials");
+    else if (agent.energy < recipe.energy) can.push("not produce, because you lack the energy");
+    else can.push(`not produce, because your stores hold only ${RULES.carryLimit} goods. Sell some first`);
   }
   if (!bankrupt) {
     for (const resource of here.marketGoods) {

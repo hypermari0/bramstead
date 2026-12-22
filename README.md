@@ -61,14 +61,15 @@ Browsers never connect to the database. The site's server reads it and serves a 
 
 **Staying within the free plan.** The database sleeps after five idle minutes, and the plan allows 100 compute hours a month. A tick every 15 minutes should use about 65. A tick every minute would never let it sleep and would run out in about 17 days. The site caches the town until the worker reports a new tick, so visitors do not wake the database.
 
-## Run the worker on a DGX Spark
+## Run the worker with Muse Glimmer
 
-The worker needs an OpenAI-compatible endpoint. Serve Muse Glimmer on the Spark with whichever server you prefer, then set these in `.env.local` on a machine that can reach it:
+The worker needs an OpenAI-compatible endpoint, such as an AI gateway or a DGX Spark on your network. Set these in `.env.local` on a machine that can reach it:
 
 ```bash
-LLM_BASE_URL=http://spark.local:8000/v1
-LLM_MODEL=muse-glimmer   # the id listed at $LLM_BASE_URL/models
-LLM_API_KEY=             # only if the server asks for one
+LLM_BASE_URL=https://gateway.example.com/v1   # or http://spark.local:8000/v1
+LLM_MODEL=meta-models/Muse-Glimmer-1.5-30B    # the id listed at $LLM_BASE_URL/models
+LLM_API_KEY=                 # only if the server asks for one
+LLM_REASONING_EFFORT=low     # about 80 seconds a tick, against nine minutes without it
 SIM_MODE=llm
 SITE_URL=https://your-site   # so the site shows each tick at once
 SIM_API_SECRET=              # the same value as on the site
@@ -78,7 +79,7 @@ SIM_API_SECRET=              # the same value as on the site
 npm run sim:loop
 ```
 
-Each tick makes ten model calls, one after another. If you shorten the interval, leave time for them. If a call fails, the scripted policy decides for that agent. After two failures in a row it plays the rest of the tick, and the worker logs why. The site's badge says whether the latest tick was decided by the model, the script, or both.
+Each tick makes ten model calls, one after another, so that each person sees what the others have just done. If you shorten the interval, leave time for them. If a call fails, the scripted policy decides for that agent. After two failures in a row it plays the rest of the tick, and the worker logs why. The site's badge says whether the latest tick was decided by the model, the script, or both.
 
 Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `.sim/town.json`, which is handy for trying out a model. The site does not read that file.
 
@@ -89,7 +90,7 @@ Import the repository into the project that owns the database, which supplies `D
 | Variable | Needed for |
 | --- | --- |
 | `SIM_API_SECRET` | Letting the worker tell the site about new ticks. Without it, the site can be up to 15 minutes behind |
-| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `SIM_MODE` | Only for the tick route with a model |
+| `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_REASONING_EFFORT`, `SIM_MODE` | Only for the tick route with a model |
 
 You can also trigger a tick through the site:
 
@@ -97,4 +98,4 @@ You can also trigger a tick through the site:
 curl -X POST https://your-site/api/sim/tick -H "Authorization: Bearer $SIM_API_SECRET"
 ```
 
-Vercel cannot reach a model on your local network, so with a Spark use `npm run sim:loop` there instead.
+The route may run for five minutes, so keep the reasoning effort low. Vercel cannot reach a model on your local network. For that, use `npm run sim:loop` on a machine that can.

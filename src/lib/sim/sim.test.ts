@@ -157,7 +157,7 @@ describe("engine", () => {
 
 describe("language model", () => {
   let server: Server;
-  let answer: (body: { messages: { content: string }[]; response_format?: unknown }) => { status: number; content: string };
+  let answer: (body: { messages: { content: string }[]; response_format?: unknown; reasoning_effort?: string }) => { status: number; content: string };
   let calls = 0;
   let baseUrl = "";
 
@@ -177,7 +177,7 @@ describe("language model", () => {
   });
   after(() => void server.close());
 
-  const config = () => ({ baseUrl, apiKey: null, model: "test", timeoutMs: 5000 });
+  const config = () => ({ baseUrl, apiKey: null, model: "test", reasoningEffort: "low", timeoutMs: 5000 });
 
   test("replies are read through reasoning blocks and code fences", () => {
     assert.deepEqual(extractJson('<think>{"a": 1}</think>```json\n{"thought": "a } b", "action": {"type": "rest"}}\n```'), {
@@ -195,6 +195,25 @@ describe("language model", () => {
     assert.ok(result.state.agents.every((agent) => agent.thoughts.at(-1)?.text === "I shall sit."));
   });
 
+  test("the reasoning effort is sent, and full stores are not offered more work", async () => {
+    const efforts = new Set<string | undefined>();
+    let report = "";
+    answer = (body) => {
+      efforts.add(body.reasoning_effort);
+      report = body.messages.at(-1)?.content ?? "";
+      return { status: 200, content: '{"thought": "", "action": {"type": "rest"}}' };
+    };
+    const state = createInitialState();
+    const collier = state.agents.find((agent) => agent.locationId === "colliery")!;
+    const { decide } = createLlmDecider(config());
+    await decide(state, collier.id);
+    assert.match(report, /- produce coal/);
+    collier.inventory = { coal: 38, iron: 0, cotton: 0, beer: 2 };
+    await decide(state, collier.id);
+    assert.match(report, /- not produce, because your stores hold only 40/);
+    assert.deepEqual([...efforts], ["low"]);
+  });
+
   test("a model that grants itself money gets nothing", async () => {
     answer = () => ({ status: 200, content: '{"thought": "Rich!", "action": {"type": "grant", "pounds": 9999}}' });
     const start = createInitialState();
@@ -205,7 +224,7 @@ describe("language model", () => {
 
   test("servers without structured output are asked again plainly", async () => {
     answer = (body) =>
-      body.response_format
+      body.response_format || body.reasoning_effort
         ? { status: 400, content: "" }
         : { status: 200, content: '{"thought": "", "action": {"type": "rest"}}' };
     const result = await runTick(createInitialState(), createLlmDecider(config()).decide);
