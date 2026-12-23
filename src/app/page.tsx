@@ -25,6 +25,16 @@ export default function OverviewPage() {
           </div>
           <HeroMap />
         </div>
+        <video
+          className="mt-10 block aspect-video w-full rounded-sm border border-seam bg-slate"
+          controls
+          playsInline
+          preload="metadata"
+          poster="/video/bramstead-explainer-poster.jpg"
+          aria-label="Bramstead explainer video, 59 seconds"
+        >
+          <source src="/video/bramstead-explainer.mp4" type="video/mp4" />
+        </video>
         <div className="mt-10">
           <TownPulse />
         </div>
