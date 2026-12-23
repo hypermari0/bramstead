@@ -18,14 +18,14 @@ With no configuration, the site opens in demo mode. The town is played in your b
 | Page | What it shows |
 | --- | --- |
 | `/` | The overview: what Bramstead is and how it works |
-| `/live` | The live town: map, activity, prices and people |
+| `/live` | The live town: a digest of the last 24 hours, then the map, activity, prices and people |
 | `/gazette` | Every edition of *The Bramstead Gazette* still in the town's memory |
 
 | Command | What it does |
 | --- | --- |
 | `npm run sim:dry-run` | Plays 30 days twice with no network or database and checks the results |
 | `npm run sim:tick` | Plays one tick and saves it |
-| `npm run sim:loop` | Plays a tick every 15 minutes (`-- --interval 60` for every minute) |
+| `npm run sim:loop` | Plays a tick every hour (`-- --interval 60` for every minute) |
 | `npm test` | Tests the rules, the market and the model client |
 | `npm run typecheck` | Checks types |
 | `npm run db:setup` | Creates the schema and the opening town. Safe to run again |
@@ -33,7 +33,7 @@ With no configuration, the site opens in demo mode. The town is played in your b
 
 ## How it works
 
-Four ticks make a day. On each tick, every agent proposes one action. The rule engine in `src/lib/sim/engine.ts` parses it, checks it against the state of the town, and either applies it or refuses it. The model never changes a balance, an inventory or a position itself.
+Four ticks make a day, and one tick is played every hour, so a day in Bramstead takes four real hours. On each tick, every agent proposes one action. The rule engine in `src/lib/sim/engine.ts` parses it, checks it against the state of the town, and either applies it or refuses it. The model never changes a balance, an inventory or a position itself.
 
 Every evening the agents pay for lodging, coal and beer, and debts grow by 2%. Anyone who owes more than their credit limit is declared bankrupt. *The Bramstead Gazette* is then set from the day's recorded events.
 
@@ -43,6 +43,7 @@ Every evening the agents pay for lodging, coal and beer, and debts grow by 2%. A
 | `src/lib/sim/market.ts` | Pricing |
 | `src/lib/sim/mock.ts` | The scripted policy |
 | `src/lib/sim/llm.ts` | Prompts and the model client |
+| `src/lib/sim/digest.ts` | The "While you were away" summary of the last 24 ticks, built from stored events and gazettes. No model involved |
 | `src/lib/sim/worker.ts` | Loads the town, plays a tick, saves it |
 | `src/lib/db/` | Reading and saving the town |
 | `src/components/` | The site |
@@ -65,7 +66,7 @@ Run `npm run sim:tick`, then start the site. The badge should read "Live".
 
 Browsers never connect to the database. The site's server reads it and serves a public, read-only copy at `/api/town`. Each tick is saved by the `commit_tick` function in a single transaction, and it is rejected if another worker has already moved the town on.
 
-**Staying within the free plan.** The database sleeps after five idle minutes, and the plan allows 100 compute hours a month. A tick every 15 minutes should use about 65. A tick every minute would never let it sleep and would run out in about 17 days. The site caches the town until the worker reports a new tick, so visitors do not wake the database.
+**Staying within the free plan.** The database sleeps after five idle minutes, and the plan allows 100 compute hours a month. A tick every hour should use about 16. A tick every minute would never let it sleep and would run out in about 17 days. The site caches the town until the worker reports a new tick, so visitors do not wake the database.
 
 ## Run the worker with Muse Glimmer
 
@@ -91,7 +92,7 @@ Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `
 
 ## Run the worker on GitHub Actions
 
-`.github/workflows/sim-tick.yml` plays one tick each time it is started. Vercel starts it every 15 minutes, as set in `vercel.json`, and you can also start it from the Actions tab. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
+`.github/workflows/sim-tick.yml` plays one tick each time it is started. Vercel starts it at the top of every hour, as set in `vercel.json`, and you can also start it from the Actions tab. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
 
 | Secret | | Value |
 | --- | --- | --- |

@@ -135,8 +135,8 @@ export default function OverviewPage() {
         <div className="grid items-start gap-x-12 gap-y-10 lg:grid-cols-2">
           <ol className="divide-y divide-seam border-y border-seam">
             <Step n={1} title="The bell">
-              Time moves in ticks: morning, midday, afternoon and evening. Four make a day. A worker plays them on a timer,
-              every 15 minutes unless set otherwise.
+              Time moves in ticks: morning, midday, afternoon and evening. Four make a day. A worker plays one tick an hour, so a day in
+              Bramstead takes four real hours and six of them pass in every real one.
             </Step>
             <Step n={2} title="Ten decisions">
               Muse Glimmer, an open-weight model, decides for each agent in turn, and each sees what the last one did. If the

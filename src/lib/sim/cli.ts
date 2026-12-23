@@ -51,7 +51,7 @@ async function tick(): Promise<void> {
 
 async function loop(): Promise<void> {
   const flag = process.argv.indexOf("--interval");
-  const seconds = Number(flag > -1 ? process.argv[flag + 1] : (process.env.SIM_INTERVAL_SECONDS || 900));
+  const seconds = Number(flag > -1 ? process.argv[flag + 1] : (process.env.SIM_INTERVAL_SECONDS || 3600));
   if (!Number.isFinite(seconds) || seconds < 1) throw new Error("The interval must be at least 1 second");
 
   const store = openStore();
