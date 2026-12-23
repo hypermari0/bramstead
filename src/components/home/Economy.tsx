@@ -4,6 +4,7 @@ import { formatMoney } from "@/lib/sim/money";
 import { createInitialState } from "@/lib/sim/seed";
 import { RESOURCES, type Action, type Resource } from "@/lib/sim/types";
 import { getLocation, LOCATIONS, RECIPES, RULES } from "@/lib/sim/world";
+import { AgentPortrait } from "../AgentPortrait";
 import { Building, GoodGlyph } from "../glyphs";
 
 // Everything here is read from the rule book itself, so the page cannot drift from the game.
@@ -165,17 +166,21 @@ export function EngineRulings() {
   const log = new TickLog(1);
   const rulings = PROPOSALS.map(({ agentId, action }) => {
     const { ok } = applyAction(state, agentId, action, log);
-    return { agentId, action, ok, entry: log.events.at(-1)!.summary };
+    const proposer = state.agents.find((agent) => agent.id === agentId)!;
+    return { agentId, proposer, action, ok, entry: log.events.at(-1)!.summary };
   });
   return (
     <ol className="space-y-4">
-      {rulings.map(({ agentId, action, ok, entry }) => (
+      {rulings.map(({ agentId, proposer, action, ok, entry }) => (
         <li key={agentId} className="border border-seam bg-slate">
-          <div className="px-4 py-3">
-            <p className="text-sm text-ash">{state.agents.find((agent) => agent.id === agentId)!.name} proposes</p>
-            <code className="mt-1 block font-mono text-sm break-words">
-              {JSON.stringify(action).replaceAll(",", ", ").replaceAll(":", ": ")}
-            </code>
+          <div className="flex items-start gap-3 px-4 py-3">
+            <AgentPortrait agent={proposer} size="lg" />
+            <div className="min-w-0">
+              <p className="text-sm text-ash">{proposer.name} proposes</p>
+              <code className="mt-1 block font-mono text-sm break-words">
+                {JSON.stringify(action).replaceAll(",", ", ").replaceAll(":", ": ")}
+              </code>
+            </div>
           </div>
           <div className="border-t border-seam bg-lift px-4 py-3">
             <p className={`text-sm font-semibold ${ok ? "text-moss" : "text-rust"}`}>

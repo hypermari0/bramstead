@@ -2,7 +2,7 @@
 
 import { carried, netWorth } from "@/lib/sim/engine";
 import { formatMoney } from "@/lib/sim/money";
-import { Seal } from "./glyphs";
+import { AgentPortrait } from "./AgentPortrait";
 import { useTown } from "./TownProvider";
 
 export function Ledger() {
@@ -37,7 +37,7 @@ export function Ledger() {
               >
                 <td>
                   <button type="button" onClick={() => selectAgent(agent.id)} className="flex items-center gap-2.5 text-left">
-                    <Seal agent={agent} selected={agent.id === selectedAgentId} />
+                    <AgentPortrait agent={agent} size="md" selected={agent.id === selectedAgentId} />
                     <span>
                       <span className="block leading-tight font-medium">{agent.name}</span>
                       <span className="block text-xs text-ash">

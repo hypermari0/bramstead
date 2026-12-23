@@ -5,7 +5,8 @@ import { dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
 import { netWorth } from "@/lib/sim/engine";
 import { formatMoney } from "@/lib/sim/money";
 import { RESOURCES, type Agent, type Thought } from "@/lib/sim/types";
-import { GoodGlyph, Seal } from "./glyphs";
+import { AgentPortrait } from "./AgentPortrait";
+import { GoodGlyph } from "./glyphs";
 import { useTown } from "./TownProvider";
 
 export function Inspector() {
@@ -57,7 +58,7 @@ function Dossier({ agent }: { agent: Agent }) {
   return (
     <>
       <div className="sticky top-0 z-10 flex items-start gap-3 border-b border-seam bg-slate px-5 py-4">
-        <Seal agent={agent} size="lg" />
+        <AgentPortrait agent={agent} size="xl" />
         <div className="min-w-0 flex-1">
           <h2 className="font-serif text-2xl leading-tight">{agent.name}</h2>
           <p className="text-sm text-ash">
@@ -189,13 +190,16 @@ function Relationships({ agent }: { agent: Agent }) {
           );
           return (
             <li key={id} className="grid grid-cols-[1fr_7rem_2.25rem] items-center gap-2 text-sm">
-              <button type="button" onClick={() => selectAgent(id)} className="truncate text-left hover:text-ember">
-                {other.name}
-                {bond && (
-                  <span className={bond.kind === "alliance" ? "text-moss" : "text-rust"}>
-                    {bond.kind === "alliance" ? ", ally" : ", rival"}
-                  </span>
-                )}
+              <button type="button" onClick={() => selectAgent(id)} className="flex min-w-0 items-center gap-2 text-left hover:text-ember">
+                <AgentPortrait agent={other} size="sm" />
+                <span className="truncate">
+                  {other.name}
+                  {bond && (
+                    <span className={bond.kind === "alliance" ? "text-moss" : "text-rust"}>
+                      {bond.kind === "alliance" ? ", ally" : ", rival"}
+                    </span>
+                  )}
+                </span>
               </button>
               <span className="relative h-1.5 rounded-full bg-lift" aria-hidden="true">
                 <span className="absolute top-[-3px] left-1/2 h-3 w-px bg-ash" />

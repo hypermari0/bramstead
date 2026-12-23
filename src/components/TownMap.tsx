@@ -4,7 +4,8 @@ import dynamic from "next/dynamic";
 import { useState, useSyncExternalStore } from "react";
 import { phaseOfTick } from "@/lib/sim/calendar";
 import type { Location, LocationId } from "@/lib/sim/types";
-import { Building, Seal } from "./glyphs";
+import { AgentPortrait } from "./AgentPortrait";
+import { Building } from "./glyphs";
 import { useTown } from "./TownProvider";
 
 interface Sheet {
@@ -203,8 +204,8 @@ function SurveySheet({ sheet, className }: { sheet: Sheet; className: string }) 
         return present.map((agent, i) => {
           const row = Math.floor(i / sheet.perRow);
           const inRow = Math.min(sheet.perRow, present.length - row * sheet.perRow);
-          const dx = ((i % sheet.perRow) - (inRow - 1) / 2) * 32;
-          const dy = 62 + row * 31;
+          const dx = ((i % sheet.perRow) - (inRow - 1) / 2) * 36;
+          const dy = 64 + row * 35;
           return (
             <div
               key={agent.id}
@@ -217,7 +218,7 @@ function SurveySheet({ sheet, className }: { sheet: Sheet; className: string }) 
                 aria-label={`${agent.name}, ${agent.profession}, at ${location.name}${agent.status === "bankrupt" ? ", bankrupt" : ""}`}
                 className="group absolute -translate-x-1/2 -translate-y-1/2 rounded-full p-0.5"
               >
-                <Seal agent={agent} selected={agent.id === selectedAgentId} />
+                <AgentPortrait agent={agent} size="md" selected={agent.id === selectedAgentId} />
                 <span
                   aria-hidden="true"
                   className="pointer-events-none absolute top-full left-1/2 hidden w-max -translate-x-1/2 rounded-sm border border-seam bg-night px-2 py-0.5 text-xs group-hover:block group-focus-visible:block"

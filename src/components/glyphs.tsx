@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Agent, LocationId, Resource } from "@/lib/sim/types";
+import type { LocationId, Resource } from "@/lib/sim/types";
 
 export function initials(name: string): string {
   return name
@@ -28,32 +28,6 @@ export function GoodGlyph({ resource, className = "size-5" }: { resource: Resour
     >
       {shapes[resource]}
     </svg>
-  );
-}
-
-/** A person's round seal, used on the map and wherever they are mentioned. */
-export function Seal({
-  agent,
-  selected = false,
-  size = "md",
-}: {
-  agent: Agent;
-  selected?: boolean;
-  size?: "sm" | "md" | "lg";
-}) {
-  const sizes = { sm: "size-6 text-[0.625rem]", md: "size-7 text-[0.6875rem]", lg: "size-12 text-base" };
-  const look = selected
-    ? "bg-ember text-night border-ember"
-    : agent.status === "bankrupt"
-      ? "bg-night text-rust border-rust border-dashed"
-      : "bg-lift text-linen border-brass";
-  return (
-    <span
-      aria-hidden="true"
-      className={`${sizes[size]} ${look} grid shrink-0 place-items-center rounded-full border font-semibold`}
-    >
-      {initials(agent.name)}
-    </span>
   );
 }
 

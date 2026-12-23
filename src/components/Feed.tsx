@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { dateLabel, dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
 import type { EventType, LocationId, TownEvent } from "@/lib/sim/types";
-import { Seal } from "./glyphs";
+import { AgentPortrait } from "./AgentPortrait";
 import { useTown } from "./TownProvider";
 
 const FILTERS: { id: string; label: string; types: EventType[] | null }[] = [
@@ -119,7 +119,7 @@ function FeedItem({ event }: { event: TownEvent }) {
           aria-label={`Look at ${agent.name}`}
           className="mt-0.5 self-start rounded-full"
         >
-          <Seal agent={agent} size="sm" />
+          <AgentPortrait agent={agent} size="md" />
         </button>
       ) : (
         <span className="mt-2 ml-2 mr-2 size-2 shrink-0 rotate-45 self-start bg-brass" aria-hidden="true" />
