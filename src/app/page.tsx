@@ -2,7 +2,6 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { CreditTerms, EngineRulings, Goods, Places, PriceTrack } from "@/components/home/Economy";
 import { FrontPage } from "@/components/home/FrontPage";
-import { HeroMap } from "@/components/home/HeroMap";
 import { TownPulse } from "@/components/home/TownPulse";
 
 const WIDTH = "mx-auto max-w-[90rem] px-4 md:px-8";
@@ -23,7 +22,16 @@ export default function OverviewPage() {
             </p>
             <LiveLink primary>Watch Bramstead Live</LiveLink>
           </div>
-          <HeroMap />
+          <video
+            className="block aspect-video w-full rounded-sm border border-seam bg-slate"
+            controls
+            playsInline
+            preload="metadata"
+            poster="/video/bramstead-explainer-poster.jpg"
+            aria-label="Bramstead explainer video, 59 seconds"
+          >
+            <source src="/video/bramstead-explainer.mp4" type="video/mp4" />
+          </video>
         </div>
         <div className="mt-10">
           <TownPulse />
