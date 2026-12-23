@@ -25,7 +25,7 @@ import {
   type TownEvent,
   type TownState,
 } from "./types";
-import { getLocation, linkBetween, LOCATIONS, RECIPES, RULES } from "./world";
+import { getLocation, linkBetween, LOCATIONS, nextStep, RECIPES, RULES } from "./world";
 
 export const RESOURCE_LABEL: Record<Resource, string> = {
   coal: "coal",
@@ -242,8 +242,10 @@ export function validateAction(state: TownState, agent: Agent, action: Action): 
 
     case "move": {
       if (action.to === agent.locationId) return "they were already there";
-      const link = linkBetween(agent.locationId, action.to);
-      if (!link) return `no canal or road runs straight to ${getLocation(action.to).name}`;
+      // A place further off is travelled one leg per tick, along the shortest route.
+      const step = nextStep(agent.locationId, action.to);
+      const link = step && linkBetween(agent.locationId, step);
+      if (!link) return `no canal or road leads to ${getLocation(action.to).name}`;
       const energy = link === "canal" ? RULES.canalEnergy : RULES.roadEnergy;
       if (agent.energy < energy) return "they were too weary to travel";
       return null;
@@ -442,7 +444,8 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
     }
 
     case "move": {
-      const link = linkBetween(agent.locationId, action.to)!;
+      const step = nextStep(agent.locationId, action.to)!;
+      const link = linkBetween(agent.locationId, step)!;
       agent.energy -= link === "canal" ? RULES.canalEnergy : RULES.roadEnergy;
       if (link === "canal") {
         // Those who cannot pay the lock-keeper walk the towpath for nothing.
@@ -450,12 +453,15 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
         agent.pounds = toShilling(agent.pounds - toll);
         state.treasury = toShilling(state.treasury + toll);
       }
-      agent.locationId = action.to;
+      agent.locationId = step;
       const manner = link === "canal" ? "took the canal" : "went by road";
-      log.add("move", `${agent.name} ${manner} from ${here.name} to ${getLocation(action.to).name}.`, {
+      // The destination is kept in the entry, and so in the agent's recent actions,
+      // so that the next turn can see where the journey is bound.
+      const onward = step === action.to ? "" : `, bound for ${getLocation(action.to).name}`;
+      log.add("move", `${agent.name} ${manner} from ${here.name} to ${getLocation(step).name}${onward}.`, {
         agentId: agent.id,
-        locationId: action.to,
-        data: { from: here.id, to: action.to, link },
+        locationId: step,
+        data: { from: here.id, to: step, destination: action.to, link },
       });
       return;
     }
