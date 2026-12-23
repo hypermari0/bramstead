@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
-import { buildDigest, DIGEST_TICKS, digestFirstTick, type DigestSource } from "./digest";
+import { buildDigest, DIGEST_TICKS, digestFirstTick, isNotable, notableCount, type DigestSource } from "./digest";
 import { createInitialState } from "./seed";
 import { simulateMock } from "./simulate";
 import type { EventType, GazetteEdition, TownEvent } from "./types";
@@ -221,6 +221,30 @@ describe("notable events", () => {
       digest.moments.map((moment) => moment.tick),
       [44, 37, 30],
     );
+  });
+});
+
+describe("the count of notable events", () => {
+  test("ruin, tidings, quarrels and price swings count; loans and trades do not", () => {
+    const digest = buildDigest(
+      town(48, [
+        event(40, "bankruptcy", { agentId: "dan" }),
+        event(41, "town", { summary: "A new canal was proposed." }),
+        event(42, "rivalry", { agentId: "ada", targetId: "ben" }),
+        event(43, "price_swing", { summary: "Coal rose." }),
+        event(44, "loan", { agentId: "ada", data: { amount: 40, debt: 40 } }),
+        trade(45, "ben", "sell", 30),
+      ]),
+    );
+    assert.equal(digest.moments.length, 6);
+    assert.equal(notableCount(digest), 4);
+    assert.equal(isNotable("credit"), false);
+    assert.equal(isNotable("trade"), false);
+    assert.equal(isNotable("ruin"), true);
+  });
+
+  test("a quiet day has none", () => {
+    assert.equal(notableCount(buildDigest(town(48, []))), 0);
   });
 });
 

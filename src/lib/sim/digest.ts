@@ -24,6 +24,18 @@ export interface DigestMoment {
   agentId: string | null;
 }
 
+/** The kinds of moment that are news in themselves, as against the day's ordinary business. */
+const NOTABLE: readonly MomentKind[] = ["ruin", "news", "bond", "price"];
+
+export function isNotable(kind: MomentKind): boolean {
+  return NOTABLE.includes(kind);
+}
+
+/** How many of the digest's moments are notable: ruin, news, quarrels and friendships, and sharp prices. */
+export function notableCount(digest: Pick<Digest, "moments">): number {
+  return digest.moments.filter((moment) => isNotable(moment.kind)).length;
+}
+
 export interface DigestQuote {
   id: string;
   tick: number;
