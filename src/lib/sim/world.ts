@@ -113,22 +113,37 @@ export function linkBetween(from: LocationId, to: LocationId): LinkKind | null {
   return getLocation(from).links.find((link) => link.to === to)?.kind ?? null;
 }
 
-/** First step of the shortest route, or null when already there. */
-export function nextStep(from: LocationId, to: LocationId): LocationId | null {
-  if (from === to) return null;
-  const queue: { at: LocationId; first: LocationId | null }[] = [{ at: from, first: null }];
+/**
+ * The shortest route from one place to another, as the places passed through
+ * and the destination itself (the start is not included). Empty when already
+ * there, and null when there is no way at all. Ties go to the first link
+ * listed, so the same question always has the same answer.
+ */
+export function routeBetween(from: LocationId, to: LocationId): LocationId[] | null {
+  if (from === to) return [];
+  const came = new Map<LocationId, LocationId>();
+  const queue: LocationId[] = [from];
   const seen = new Set<LocationId>([from]);
   while (queue.length > 0) {
-    const { at, first } = queue.shift()!;
+    const at = queue.shift()!;
     for (const link of getLocation(at).links) {
       if (seen.has(link.to)) continue;
-      const step = first ?? link.to;
-      if (link.to === to) return step;
       seen.add(link.to);
-      queue.push({ at: link.to, first: step });
+      came.set(link.to, at);
+      if (link.to === to) {
+        const route: LocationId[] = [];
+        for (let step: LocationId = to; step !== from; step = came.get(step)!) route.unshift(step);
+        return route;
+      }
+      queue.push(link.to);
     }
   }
   return null;
+}
+
+/** First step of the shortest route, or null when already there or unreachable. */
+export function nextStep(from: LocationId, to: LocationId): LocationId | null {
+  return routeBetween(from, to)?.[0] ?? null;
 }
 
 export interface Recipe {

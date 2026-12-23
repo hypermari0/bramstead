@@ -102,7 +102,7 @@ describe("engine", () => {
     const snapshot = JSON.stringify(state);
     const attempts: unknown[] = [
       undefined, "produce", [], {}, { type: "mint", pounds: 5 },
-      { type: "move", to: "london" }, { type: "move", to: "exchange" },
+      { type: "move", to: "london" }, { type: "move", to: "colliery" },
       { type: "buy", resource: "gold", quantity: 1 },
       { type: "buy", resource: "coal", quantity: 1.5 },
       { type: "buy", resource: "coal", quantity: Number.NaN },
