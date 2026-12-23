@@ -16,6 +16,13 @@ export interface SceneEvents {
   selectPlace: (id: LocationId) => void;
   /** WebGL went away: the caller should fall back to the survey sheet. */
   fail: () => void;
+  /** The pointer moved onto a person or a building, or off them. */
+  hover: (hit: Hit | null) => void;
+}
+
+export interface Hit {
+  agentId?: string;
+  placeId?: LocationId;
 }
 
 const BACKGROUND = "#14191e";
@@ -78,7 +85,8 @@ export class TownScene {
   private resize: ResizeObserver;
   private visibility: IntersectionObserver;
   private motion: MediaQueryList;
-  private tooltip = document.createElement("div");
+  /** Drawn by React; the scene only moves it to follow the pointer. */
+  private tooltip: HTMLElement | null = null;
   private raycaster = new THREE.Raycaster();
 
   private hemisphere = new THREE.HemisphereLight("#9fb0c0", "#2a2520", 1);
@@ -105,7 +113,7 @@ export class TownScene {
   private hitTargets: THREE.Object3D[] = [];
   private agentsById = new Map<string, Agent>();
   private place: LocationId | null = null;
-  private hovered: { agentId?: string; placeId?: LocationId } | null = null;
+  private hovered: Hit | null = null;
 
   private frameId: number | null = null;
   private last = 0;
@@ -138,9 +146,6 @@ export class TownScene {
     const overlay = this.labels.domElement;
     overlay.className = "pointer-events-none absolute inset-0";
     host.appendChild(overlay);
-    this.tooltip.className =
-      "pointer-events-none absolute top-0 left-0 z-10 hidden w-max max-w-56 rounded-sm border border-seam bg-night/95 px-2 py-1 text-xs shadow-lg shadow-black/50";
-    host.appendChild(this.tooltip);
 
     scene.background = new THREE.Color(BACKGROUND);
     scene.fog = new THREE.Fog(BACKGROUND, 110, 210);
@@ -336,6 +341,11 @@ export class TownScene {
     }
   }
 
+  /** The element React draws the hover card in. */
+  attachTooltip(element: HTMLElement | null): void {
+    this.tooltip = element;
+  }
+
   /** Fly back to the opening view. */
   resetView(): void {
     this.userMoved = false;
@@ -363,7 +373,7 @@ export class TownScene {
     this.renderer.forceContextLoss();
     this.renderer.domElement.remove();
     this.labels.domElement.remove();
-    this.tooltip.remove();
+    this.tooltip = null;
     this.figures.clear();
     this.labelButtons.clear();
   }
@@ -469,16 +479,16 @@ export class TownScene {
     const ease = still ? 1 : 1 - Math.exp(-dt * 2.2);
     for (const figure of this.figures.values()) {
       const position = figure.group.position;
-      const away = position.distanceTo(figure.target);
+      const away = Math.hypot(position.x - figure.target.x, position.z - figure.target.z);
+      const walking = away > 0.15 && !still;
       position.lerp(figure.target, ease);
-      if (away > 0.15 && !still) position.y += Math.abs(Math.sin(this.time * 9)) * 0.12;
-      let turn = figure.facing - figure.group.rotation.y;
+      if (walking) position.y += Math.abs(Math.sin(this.time * 9)) * 0.06;
+      // Walk facing the way they go; once arrived, turn to face out from the building.
+      const heading = walking ? Math.atan2(figure.target.x - position.x, figure.target.z - position.z) : figure.facing;
+      let turn = heading - figure.group.rotation.y;
       turn = Math.atan2(Math.sin(turn), Math.cos(turn));
-      figure.group.rotation.y += turn * ease;
-      if (figure.marker.visible) {
-        figure.marker.rotation.y = this.time * 1.8;
-        figure.marker.position.y = 1.95 + Math.sin(this.time * 2.4) * 0.08;
-      }
+      figure.group.rotation.y += turn * (still ? 1 : 1 - Math.exp(-dt * 5));
+      this.wardrobe.animate(figure, this.time, walking);
     }
   }
 
@@ -571,31 +581,25 @@ export class TownScene {
     return null;
   }
 
-  private setHover(hit: { agentId?: string; placeId?: LocationId } | null, showTip = true): void {
+  private setHover(hit: Hit | null, fromCanvas = true): void {
+    const same = hit?.agentId === this.hovered?.agentId && hit?.placeId === this.hovered?.placeId;
     this.hovered = hit;
     this.renderer.domElement.style.cursor = hit ? "pointer" : "";
-    this.paintRings();
-    const agent = hit?.agentId ? this.agentsById.get(hit.agentId) : undefined;
-    const place = hit?.placeId ? this.locations.find((location) => location.id === hit.placeId) : undefined;
-    if (!showTip || (!agent && !place)) {
-      this.tooltip.classList.add("hidden");
-      return;
+    if (!same) {
+      this.paintRings();
+      // Labels already name their building: only the canvas asks for a hover card.
+      this.events.hover(fromCanvas ? hit : null);
     }
-    const title = agent?.name ?? place!.name;
-    const detail = agent
-      ? `${agent.profession}${agent.status === "bankrupt" ? " · bankrupt" : ""}`
-      : `${place!.trade} · click to follow its news`;
-    this.tooltip.replaceChildren(
-      Object.assign(document.createElement("span"), { className: "block font-serif text-sm text-linen", textContent: title }),
-      Object.assign(document.createElement("span"), {
-        className: `block ${agent?.status === "bankrupt" ? "text-rust" : "text-ash"}`,
-        textContent: detail,
-      }),
-    );
-    this.tooltip.classList.remove("hidden");
-    const left = Math.min(this.pointer.x + 14, this.host.clientWidth - this.tooltip.offsetWidth - 6);
-    const top = Math.min(this.pointer.y + 16, this.host.clientHeight - this.tooltip.offsetHeight - 6);
-    this.tooltip.style.transform = `translate(${Math.max(6, left)}px, ${Math.max(6, top)}px)`;
+    this.placeTooltip();
+  }
+
+  /** Keep the hover card beside the pointer and inside the map. */
+  private placeTooltip(): void {
+    const tip = this.tooltip;
+    if (!tip || !this.hovered) return;
+    const left = Math.min(this.pointer.x + 16, this.host.clientWidth - tip.offsetWidth - 6);
+    const top = Math.min(this.pointer.y + 18, this.host.clientHeight - tip.offsetHeight - 6);
+    tip.style.transform = `translate(${Math.max(6, left)}px, ${Math.max(6, top)}px)`;
   }
 
   private paintRings(): void {

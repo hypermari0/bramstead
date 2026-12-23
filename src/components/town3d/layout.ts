@@ -146,9 +146,9 @@ export function distanceToWater(p: Point, water: Water[]): number {
 }
 
 /** Room each person needs, and the first ring they stand on around a building. */
-export const SLOT_SPACING = 1.7;
+export const SLOT_SPACING = 1.9;
 const FIRST_RING = 6.4;
-const RING_GAP = 1.7;
+const RING_GAP = 1.9;
 const RINGS = 7;
 /** Clearance between a person and the water's edge. */
 const DRY = 0.55;
@@ -187,16 +187,4 @@ export function hashId(id: string): number {
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
-}
-
-export type HatStyle = "topHat" | "cap" | "tricorne" | "bonnet" | "brim";
-
-/** A silhouette for each trade: masters in top hats, colliers in caps, and so on. */
-export function hatFor(profession: string): HatStyle {
-  const p = profession.toLowerCase();
-  if (/(master|owner|broker|factor|banker|merchant|clerk)/.test(p)) return "topHat";
-  if (/(collier|wright|smith|miner|labour|hand|puddler)/.test(p)) return "cap";
-  if (/(weaver|spinner|maid|wife|widow)/.test(p)) return "bonnet";
-  if (/(boat|carter|bargee|drover)/.test(p)) return "brim";
-  return "tricorne";
 }

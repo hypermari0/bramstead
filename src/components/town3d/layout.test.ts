@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { describe, test } from "node:test";
+import { createInitialState } from "../../lib/sim/seed";
 import { LOCATIONS } from "../../lib/sim/world";
+import { CHARACTERS, characterFor } from "./characters";
 import {
   buildRoutes,
   centerOf,
   distanceToPolyline,
   distanceToWater,
-  hatFor,
   ROAD_HALF_WIDTH,
   SLOT_SPACING,
   standingSlots,
@@ -68,11 +69,23 @@ describe("3D town layout", () => {
     });
   });
 
-  test("each trade has a recognisable hat", () => {
-    assert.equal(hatFor("Mill owner"), "topHat");
-    assert.equal(hatFor("Collier"), "cap");
-    assert.equal(hatFor("Weaver"), "bonnet");
-    assert.equal(hatFor("Boatman"), "brim");
-    assert.equal(hatFor("Tavern keeper"), "tricorne");
+  test("every townsperson is modelled on their own portrait", () => {
+    const { agents } = createInitialState();
+    assert.equal(agents.length, 10);
+    for (const agent of agents) assert.ok(CHARACTERS[agent.id], `${agent.id} has no character`);
+    // No two people share a silhouette: headwear, hair, coat and what they carry.
+    const silhouettes = new Set(
+      agents.map((agent) => {
+        const c = CHARACTERS[agent.id]!;
+        return `${c.headwear}/${c.hair.style}/${c.coat}/${c.prop}`;
+      }),
+    );
+    assert.equal(silhouettes.size, agents.length);
+  });
+
+  test("a newcomer without a portrait is still dressed for their trade", () => {
+    const master = characterFor({ id: "new-arrival", profession: "Glass master" });
+    assert.equal(master.headwear, "topHat");
+    assert.equal(characterFor({ id: "another", profession: "Puddler" }).headwear, "flatCap");
   });
 });
