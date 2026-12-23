@@ -1,15 +1,21 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { dateLabel, dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
-import { buildDigest, type Digest, type DigestFortune, type DigestMoment, type DigestPrice } from "@/lib/sim/digest";
+import {
+  buildDigest,
+  isNotable,
+  notableCount,
+  type Digest,
+  type DigestFortune,
+  type DigestMoment,
+  type DigestPrice,
+} from "@/lib/sim/digest";
 import { formatMoney } from "@/lib/sim/money";
 import { AgentPortrait } from "./AgentPortrait";
 import { GoodGlyph } from "./glyphs";
 import { useTown } from "./TownProvider";
-
-/** From this width up, the digest opens by itself. Below it, the map comes first. */
-const WIDE = "(min-width: 768px)";
 
 const withoutYear = (label: string) => label.replace(/ \d{4}$/, "");
 
@@ -21,85 +27,173 @@ function signed(pounds: number): string {
   return `${pounds > 0 ? "+" : ""}${formatMoney(pounds)}`;
 }
 
-/** What happened over the last real day, for someone who was not watching. */
-export function DailyDigest() {
-  const { snapshot } = useTown();
-  const digest = useMemo(() => snapshot.digest ?? buildDigest(snapshot.state), [snapshot]);
-  // Null until the reader chooses; then it is theirs to keep, whatever the screen does.
-  const [chosen, setChosen] = useState<boolean | null>(null);
-  // Null until the browser has reported its width. Until then the stylesheet decides.
-  const [wide, setWide] = useState<boolean | null>(null);
-  const bodyId = useId();
+const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
-  useEffect(() => {
-    const query = window.matchMedia(WIDE);
-    const update = () => setWide(query.matches);
-    update();
-    query.addEventListener("change", update);
-    return () => query.removeEventListener("change", update);
+/**
+ * What happened over the last real day, for someone who was not watching.
+ * A small button to lay over a corner of the map; it opens the digest in a
+ * drawer (a sheet from the bottom on a phone) and leaves the map alone until asked.
+ */
+export function DigestPanel() {
+  const { snapshot, selectedAgentId, selectAgent } = useTown();
+  const digest = useMemo(() => snapshot.digest ?? buildDigest(snapshot.state), [snapshot]);
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialogId = useId();
+
+  const close = useCallback(() => {
+    setOpen(false);
+    trigger.current?.focus({ preventScroll: true });
   }, []);
+
+  // One drawer at a time: someone chosen from the digest, or anywhere else, takes its place.
+  useEffect(() => {
+    if (selectedAgentId) setOpen(false);
+  }, [selectedAgentId]);
 
   if (digest.tick < 1) return null;
 
-  const pending = chosen === null && wide === null;
-  const open = chosen ?? wide ?? false;
-  const newest = digest.headlines[0];
+  const notable = notableCount(digest);
+
+  return (
+    <>
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? dialogId : undefined}
+        onClick={() => {
+          selectAgent(null);
+          setOpen(true);
+        }}
+        className="absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-sm border border-seam bg-slate/90 px-2.5 py-1 text-xs text-linen hover:bg-lift"
+      >
+        While you were away
+        {notable > 0 && (
+          <>
+            <span
+              aria-hidden="true"
+              className="min-w-4 rounded-full bg-brass px-1 text-center text-[0.6875rem] leading-4 font-semibold text-night"
+            >
+              {notable}
+            </span>
+            <span className="sr-only">, {notable === 1 ? "1 notable event" : `${notable} notable events`}</span>
+          </>
+        )}
+      </button>
+      {open && (
+        <Drawer
+          id={dialogId}
+          digest={digest}
+          onClose={close}
+          // Whoever is chosen opens the dossier, and when that closes focus comes back to the button.
+          onPick={(agentId) => {
+            trigger.current?.focus({ preventScroll: true });
+            selectAgent(agentId);
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function Drawer({
+  id,
+  digest,
+  onClose,
+  onPick,
+}: {
+  id: string;
+  digest: Digest;
+  onClose: () => void;
+  onPick: (agentId: string) => void;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  const titleId = useId();
   const first = withoutYear(dateLabel(digest.firstDay));
   const last = withoutYear(dateLabel(digest.lastDay));
 
-  return (
-    <section aria-labelledby="digest-heading" className="rounded-sm border border-seam bg-slate">
-      <h2 id="digest-heading" className="m-0">
-        <button
-          type="button"
-          aria-expanded={open}
-          aria-controls={bodyId}
-          onClick={() => setChosen(!open)}
-          className="flex w-full items-start justify-between gap-4 px-4 py-3 text-left md:px-5"
-        >
-          <span className="min-w-0">
-            <span className="block font-serif text-xl leading-tight">While you were away</span>
-            <span className="mt-0.5 block text-sm text-ash">
+  useEffect(() => {
+    panel.current?.focus({ preventScroll: true });
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = overflow;
+    };
+  }, [onClose]);
+
+  // Tab stays inside the drawer while it is open.
+  const keepFocus = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "Tab" || !panel.current) return;
+    const items = [...panel.current.querySelectorAll<HTMLElement>(FOCUSABLE)];
+    const [head, tail] = [items[0], items[items.length - 1]];
+    if (!head || !tail) return;
+    if (event.shiftKey && (document.activeElement === head || document.activeElement === panel.current)) {
+      event.preventDefault();
+      tail.focus();
+    } else if (!event.shiftKey && document.activeElement === tail) {
+      event.preventDefault();
+      head.focus();
+    }
+  };
+
+  return createPortal(
+    <div className="fixed inset-0 z-30">
+      <div aria-hidden="true" onClick={onClose} className="absolute inset-0 bg-night/60" />
+      <div
+        ref={panel}
+        id={id}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={keepFocus}
+        className="sheet absolute inset-x-0 bottom-0 flex max-h-[85dvh] flex-col rounded-t-md border-t border-seam bg-slate shadow-2xl shadow-black/60 outline-none md:inset-x-auto md:inset-y-0 md:right-0 md:max-h-none md:w-[28rem] md:rounded-none md:border-t-0 md:border-l"
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-seam px-5 py-3">
+          <div className="min-w-0">
+            <h2 id={titleId} className="font-serif text-xl leading-tight">
+              While you were away
+            </h2>
+            <p className="mt-0.5 text-sm text-ash">
               {digest.partial ? "Since the town opened" : "The last 24 hours"}
               <span aria-hidden="true"> · </span>
               <span className="sr-only">, </span>
               {first === last ? first : `${first} to ${last}`}
-            </span>
-            {!open && newest && (
-              <span className={`mt-1.5 block truncate font-serif text-base text-ember ${pending ? "md:hidden" : ""}`}>
-                {newest.headline}
-              </span>
-            )}
-          </span>
-          <span
-            aria-hidden="true"
-            className={`mt-1.5 shrink-0 text-ash transition-transform motion-reduce:transition-none ${open ? "rotate-180" : pending ? "md:rotate-180" : ""}`}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="-mt-0.5 -mr-2 rounded-sm p-2 text-ash hover:bg-lift hover:text-linen"
           >
-            <svg viewBox="0 0 16 16" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.75}>
-              <path d="m3 6 5 5 5-5" strokeLinecap="round" strokeLinejoin="round" />
+            <svg viewBox="0 0 16 16" aria-hidden="true" className="size-4" fill="none" stroke="currentColor" strokeWidth={1.75}>
+              <path d="m3 3 10 10M13 3 3 13" strokeLinecap="round" />
             </svg>
-          </span>
-          <span className="sr-only">{open ? "Hide" : "Show"}</span>
-        </button>
-      </h2>
-
-      <div
-        id={bodyId}
-        hidden={pending ? undefined : !open}
-        className={`border-t border-seam px-4 pt-4 pb-5 md:px-5 ${pending ? "max-md:hidden" : ""}`}
-      >
-        <DigestBody digest={digest} />
+          </button>
+        </div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4 pb-6">
+          <DigestBody digest={digest} onPick={onPick} />
+        </div>
       </div>
-    </section>
+    </div>,
+    document.body,
   );
 }
 
-function DigestBody({ digest }: { digest: Digest }) {
-  const { agents, selectAgent } = useTown();
+function DigestBody({ digest, onPick }: { digest: Digest; onPick: (agentId: string) => void }) {
+  const { agents } = useTown();
   const quiet = digest.moments.length === 0 && digest.quotes.length === 0;
 
   return (
-    <div className="grid gap-x-8 gap-y-6 md:grid-cols-2 xl:grid-cols-3">
+    <div className="grid gap-y-6">
       <Block title="From the Gazette">
         {digest.headlines.length === 0 ? (
           <p className="text-ash">No paper has gone to press in this time.</p>
@@ -121,7 +215,7 @@ function DigestBody({ digest }: { digest: Digest }) {
         ) : (
           <ul>
             {digest.moments.map((moment) => (
-              <Moment key={moment.id} moment={moment} />
+              <Moment key={moment.id} moment={moment} onPick={onPick} />
             ))}
             {digest.quotes.map((quote) => (
               <li key={quote.id} className="border-b border-seam/50 py-2 last:border-0">
@@ -130,7 +224,7 @@ function DigestBody({ digest }: { digest: Digest }) {
                     type="button"
                     className="text-linen underline-offset-2 hover:underline disabled:no-underline"
                     disabled={!quote.speakerId || !agents.has(quote.speakerId)}
-                    onClick={() => quote.speakerId && selectAgent(quote.speakerId)}
+                    onClick={() => quote.speakerId && onPick(quote.speakerId)}
                   >
                     {quote.speaker}
                   </button>
@@ -147,7 +241,7 @@ function DigestBody({ digest }: { digest: Digest }) {
         )}
       </Block>
 
-      <div className="grid content-start gap-6 md:col-span-2 md:grid-cols-2 xl:col-span-1 xl:grid-cols-1">
+      <div className="grid content-start gap-6">
         <Block title="Prices">
           <ul>
             {digest.prices.map((price) => (
@@ -160,8 +254,8 @@ function DigestBody({ digest }: { digest: Digest }) {
             <p className="text-ash">No one traded for coin in this time.</p>
           ) : (
             <>
-              <FortuneList label="Gained" fortunes={digest.gainers} />
-              <FortuneList label="Lost" fortunes={digest.losers} />
+              <FortuneList label="Gained" fortunes={digest.gainers} onPick={onPick} />
+              <FortuneList label="Lost" fortunes={digest.losers} onPick={onPick} />
               <p className="mt-2 text-xs text-ash">
                 Cash taken in from selling, less cash spent on buying. Goods in hand and debts are not counted.
               </p>
@@ -170,7 +264,7 @@ function DigestBody({ digest }: { digest: Digest }) {
         </Block>
       </div>
 
-      <p className="text-sm text-ash md:col-span-2 xl:col-span-3">
+      <p className="text-sm text-ash">
         <Total n={digest.totals.trades} one="trade" many="trades" />
         {digest.totals.trades > 0 && <> worth {formatMoney(digest.totals.turnover)}</>}, <Total n={digest.totals.loans} one="loan" many="loans" />
         {digest.totals.loans > 0 && <> of {formatMoney(digest.totals.borrowed)}</>}, <Total n={digest.totals.bankruptcies} one="ruin" many="ruins" /> and{" "}
@@ -197,17 +291,17 @@ function Block({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
-function Moment({ moment }: { moment: DigestMoment }) {
-  const { agents, selectAgent } = useTown();
+function Moment({ moment, onPick }: { moment: DigestMoment; onPick: (agentId: string) => void }) {
+  const { agents } = useTown();
   const agent = moment.agentId ? agents.get(moment.agentId) : undefined;
-  const notable = moment.kind === "ruin" || moment.kind === "news" || moment.kind === "bond" || moment.kind === "price";
+  const notable = isNotable(moment.kind);
 
   return (
     <li className="flex gap-2.5 border-b border-seam/50 py-2 first:pt-0 last:border-0">
       {agent ? (
         <button
           type="button"
-          onClick={() => selectAgent(agent.id)}
+          onClick={() => onPick(agent.id)}
           aria-label={`Look at ${agent.name}`}
           className="mt-0.5 self-start rounded-full"
         >
@@ -250,8 +344,8 @@ function PriceRow({ price }: { price: DigestPrice }) {
   );
 }
 
-function FortuneList({ label, fortunes }: { label: string; fortunes: DigestFortune[] }) {
-  const { agents, selectAgent } = useTown();
+function FortuneList({ label, fortunes, onPick }: { label: string; fortunes: DigestFortune[]; onPick: (agentId: string) => void }) {
+  const { agents } = useTown();
   if (fortunes.length === 0) return null;
 
   return (
@@ -264,7 +358,7 @@ function FortuneList({ label, fortunes }: { label: string; fortunes: DigestFortu
             <li key={fortune.agentId} className="flex items-center justify-between gap-3 py-1">
               <button
                 type="button"
-                onClick={() => selectAgent(fortune.agentId)}
+                onClick={() => onPick(fortune.agentId)}
                 className="flex min-w-0 items-center gap-2 text-left"
               >
                 {agent && <AgentPortrait agent={agent} size="sm" />}

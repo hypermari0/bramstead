@@ -104,6 +104,14 @@
   .drawer {
     animation: slide 0.25s ease-out both;
   }
+  .sheet {
+    animation: rise 0.25s ease-out both;
+  }
+  @media (min-width: 48rem) {
+    .sheet {
+      animation-name: slide;
+    }
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   .marker {
@@ -128,6 +136,12 @@
   from {
     opacity: 0;
     transform: translateY(-6px);
+  }
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(24px);
   }
 }
 @keyframes slide {

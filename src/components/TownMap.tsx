@@ -5,6 +5,7 @@ import { useState, useSyncExternalStore } from "react";
 import { phaseOfTick } from "@/lib/sim/calendar";
 import type { Location, LocationId } from "@/lib/sim/types";
 import { AgentPortrait } from "./AgentPortrait";
+import { DigestPanel } from "./DigestPanel";
 import { Building } from "./glyphs";
 import { useTown } from "./TownProvider";
 
@@ -90,14 +91,17 @@ export function TownMap() {
           })}
         </div>
       </div>
-      {view === "3d" ? (
-        <TownMap3D onFailure={() => setFailed(true)} />
-      ) : (
-        <>
-          <SurveySheet sheet={WIDE} className="hidden aspect-[1000/640] md:block" />
-          <SurveySheet sheet={TALL} className="aspect-[400/760] md:hidden" />
-        </>
-      )}
+      <div className="relative">
+        {view === "3d" ? (
+          <TownMap3D onFailure={() => setFailed(true)} />
+        ) : (
+          <>
+            <SurveySheet sheet={WIDE} className="hidden aspect-[1000/640] md:block" />
+            <SurveySheet sheet={TALL} className="aspect-[400/760] md:hidden" />
+          </>
+        )}
+        <DigestPanel />
+      </div>
     </section>
   );
 }
