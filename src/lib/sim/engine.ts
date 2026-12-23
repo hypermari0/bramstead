@@ -20,6 +20,7 @@ import {
   type EventType,
   type LocationId,
   type Resource,
+  type Speech,
   type Tone,
   type TownEvent,
   type TownState,
@@ -207,6 +208,24 @@ export function parseAction(raw: unknown): Result<Action> {
   }
 }
 
+/** Parses the optional remark a decision may carry alongside its action. */
+export function parseSpeech(raw: unknown): Result<Speech> {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return fail("no remark was made");
+  const input = raw as Record<string, unknown>;
+  const message = cleanText(input.message, RULES.messageLength);
+  if (typeof input.withAgentId !== "string") return fail("no one was named to speak with");
+  if (!message) return fail("nothing was said");
+  return {
+    ok: true,
+    value: {
+      withAgentId: input.withAgentId,
+      message,
+      tone: oneOf(TONES, input.tone) ?? "neutral",
+      aboutAgentId: typeof input.aboutAgentId === "string" && input.aboutAgentId ? input.aboutAgentId : null,
+    },
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Validation: checks a well-formed action against the state of the town
 // ---------------------------------------------------------------------------
@@ -310,19 +329,33 @@ export function validateAction(state: TownState, agent: Agent, action: Action): 
     }
 
     case "converse": {
-      const other = findAgent(state, action.withAgentId);
-      if (!other || other.id === agent.id) return "there was no one of that name to speak with";
-      if (other.locationId !== agent.locationId) return `${other.name} was not there`;
+      const refusal = validateSpeech(state, agent, action.withAgentId, action.aboutAgentId);
+      if (refusal) return refusal;
       if (agent.energy < RULES.talkEnergy) return "they were too weary to talk";
-      if (action.aboutAgentId !== undefined) {
-        const about = findAgent(state, action.aboutAgentId);
-        if (!about || about.id === agent.id || about.id === other.id) {
-          return "the person spoken of was not known";
-        }
-      }
       return null;
     }
   }
+}
+
+/**
+ * Checks that `agent` can address `withAgentId`, optionally about a third
+ * person. Shared by the converse action and by speech made alongside an
+ * action. The listener must be at the agent's current location.
+ */
+function validateSpeech(
+  state: TownState,
+  agent: Agent,
+  withAgentId: string,
+  aboutAgentId: string | null | undefined,
+): string | null {
+  const other = findAgent(state, withAgentId);
+  if (!other || other.id === agent.id) return "there was no one of that name to speak with";
+  if (other.locationId !== agent.locationId) return `${other.name} was not there`;
+  if (aboutAgentId !== undefined && aboutAgentId !== null) {
+    const about = findAgent(state, aboutAgentId);
+    if (!about || about.id === agent.id || about.id === other.id) return "the person spoken of was not known";
+  }
+  return null;
 }
 
 export function skillAt(agent: Agent, resource: Resource): number {
@@ -556,43 +589,103 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
     }
 
     case "converse": {
-      const other = findAgent(state, action.withAgentId)!;
-      const about = action.aboutAgentId ? findAgent(state, action.aboutAgentId) : undefined;
-      const warmth: Record<Tone, number> = { friendly: 10, neutral: 2, hostile: -15 };
       agent.energy -= RULES.talkEnergy;
-
-      if (about) {
-        // Gossip draws two people together and moves opinion of the third.
-        changeRegard(agent, other, 3);
-        changeRegard(other, agent, 3);
-        changeRegard(other, about, { friendly: 6, neutral: 0, hostile: -9 }[action.tone]);
-      } else {
-        changeRegard(agent, other, Math.round(warmth[action.tone] * 0.7));
-        changeRegard(other, agent, warmth[action.tone]);
-      }
-
-      log.conversations.push({
-        id: `${log.tick}-c${log.conversations.length}`,
-        tick: log.tick,
-        day: dayOfTick(log.tick),
-        locationId: agent.locationId,
-        speakerId: agent.id,
-        listenerId: other.id,
-        aboutId: about?.id ?? null,
-        tone: action.tone,
-        message: action.message,
-      });
-      const summary = about
-        ? `${agent.name} spoke to ${other.name} of ${about.name}: “${action.message}”`
-        : `${agent.name} said to ${other.name}: “${action.message}”`;
-      log.add(about ? "rumour" : "talk", summary, {
-        ...at,
-        targetId: other.id,
-        data: { tone: action.tone, aboutId: about?.id ?? null, message: action.message },
-      });
+      speak(state, agent, action, log, agent.locationId);
       return;
     }
   }
+}
+
+/**
+ * Delivers a remark: records the conversation and its event, and moves regard,
+ * gossip, and (through the tick's bond review) alliances and rivalries. Used by
+ * the converse action and by speech made alongside another action. The caller
+ * has already validated the listener and the subject, and charged any energy.
+ */
+function speak(
+  state: TownState,
+  agent: Agent,
+  speech: Pick<Speech, "withAgentId" | "message" | "tone" | "aboutAgentId">,
+  log: TickLog,
+  locationId: LocationId,
+): void {
+  const other = findAgent(state, speech.withAgentId)!;
+  const about = speech.aboutAgentId ? findAgent(state, speech.aboutAgentId) : undefined;
+  const warmth: Record<Tone, number> = { friendly: 10, neutral: 2, hostile: -15 };
+
+  if (about) {
+    // Gossip draws two people together and moves opinion of the third.
+    changeRegard(agent, other, 3);
+    changeRegard(other, agent, 3);
+    changeRegard(other, about, { friendly: 6, neutral: 0, hostile: -9 }[speech.tone]);
+  } else {
+    changeRegard(agent, other, Math.round(warmth[speech.tone] * 0.7));
+    changeRegard(other, agent, warmth[speech.tone]);
+  }
+
+  log.conversations.push({
+    id: `${log.tick}-c${log.conversations.length}`,
+    tick: log.tick,
+    day: dayOfTick(log.tick),
+    locationId,
+    speakerId: agent.id,
+    listenerId: other.id,
+    aboutId: about?.id ?? null,
+    tone: speech.tone,
+    message: speech.message,
+  });
+  const summary = about
+    ? `${agent.name} spoke to ${other.name} of ${about.name}: “${speech.message}”`
+    : `${agent.name} said to ${other.name}: “${speech.message}”`;
+  log.add(about ? "rumour" : "talk", summary, {
+    agentId: agent.id,
+    locationId,
+    targetId: other.id,
+    data: { tone: speech.tone, aboutId: about?.id ?? null, message: speech.message },
+  });
+}
+
+/**
+ * Applies a whole decision: the main action, then any remark made alongside it.
+ *
+ * Timing: a remark is addressed to someone at the agent's *starting* location,
+ * so it is checked before the action runs and logged at that place, even if
+ * the action is a move. It is delivered after the action, so the action's own
+ * event stays first in the log. Alongside an action, speech costs no energy.
+ *
+ * A remark that is malformed, names no one present, or speaks of an unknown
+ * person is silently dropped and never affects the main action. It is also
+ * dropped when the action is itself a "converse", so nothing is said twice.
+ */
+export function applyDecision(
+  state: TownState,
+  agentId: string,
+  decision: { action: unknown; speech?: unknown },
+  log: TickLog,
+): { action: Result<Action>; speech: Result<Speech> | null } {
+  const agent = findAgent(state, agentId);
+  if (!agent) return { action: fail(`Unknown agent: ${agentId}`), speech: null };
+
+  let remark: Speech | null = null;
+  let dropped: Result<Speech> | null = null;
+  if (decision.speech !== undefined && decision.speech !== null) {
+    const parsed = parseSpeech(decision.speech);
+    const main = parseAction(decision.action);
+    const refusal = !parsed.ok
+      ? parsed.reason
+      : main.ok && main.value.type === "converse"
+        ? "the action was itself a conversation"
+        : validateSpeech(state, agent, parsed.value.withAgentId, parsed.value.aboutAgentId);
+    if (parsed.ok && refusal === null) remark = parsed.value;
+    else dropped = fail(refusal ?? "no remark was made");
+  }
+  const startedAt = agent.locationId;
+
+  const action = applyAction(state, agentId, decision.action, log);
+  if (!remark) return { action, speech: dropped };
+
+  speak(state, agent, remark, log, startedAt);
+  return { action, speech: { ok: true, value: remark } };
 }
 
 // ---------------------------------------------------------------------------
