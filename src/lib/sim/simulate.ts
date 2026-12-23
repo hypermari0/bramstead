@@ -1,5 +1,5 @@
 import { isDayEnd } from "./calendar";
-import { applyAction, beginTick, cleanThought, endTick, TickLog } from "./engine";
+import { applyDecision, beginTick, cleanThought, endTick, TickLog } from "./engine";
 import { composeGazette } from "./gazette";
 import { decideMock } from "./mock";
 import { createRng } from "./rng";
@@ -59,7 +59,7 @@ function* playTick(
       agent.thoughts = [...agent.thoughts, { tick: log.tick, text: thought }].slice(-KEEP.thoughts);
     }
     const before = log.events.length;
-    if (!applyAction(state, agentId, decision.action, log).ok) refused += 1;
+    if (!applyDecision(state, agentId, decision, log).action.ok) refused += 1;
     const entry = log.events[before];
     if (entry) {
       agent.recentActions = [...agent.recentActions, { tick: log.tick, text: entry.summary }].slice(-KEEP.actions);

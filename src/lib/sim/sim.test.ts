@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
-import { applyAction, checkInvariants, endTick, findAgent, TickLog } from "./engine";
+import { applyAction, applyDecision, checkInvariants, endTick, findAgent, TickLog } from "./engine";
 import { createLlmDecider, extractJson, readLlmConfig } from "./llm";
 import { quoteBuy, quoteSell, unitPrice } from "./market";
 import { formatMoney } from "./money";
@@ -155,6 +155,125 @@ describe("engine", () => {
   });
 });
 
+describe("speech alongside an action", () => {
+  const speechFor = (withAgentId: string, extra: Record<string, unknown> = {}) => ({
+    withAgentId,
+    message: "Fine weather for it, Mr Thackeray.",
+    tone: "friendly",
+    ...extra,
+  });
+
+  // Nathaniel and Josiah both start at the colliery.
+  const setup = () => {
+    const state = createInitialState();
+    const nathaniel = findAgent(state, "nathaniel-birch")!;
+    const josiah = findAgent(state, "josiah-thackeray")!;
+    assert.equal(nathaniel.locationId, josiah.locationId);
+    return { state, nathaniel, josiah };
+  };
+
+  test("a remark with a trade or a day's work: the action runs and the remark is recorded", () => {
+    const { state, nathaniel, josiah } = setup();
+    const regard = nathaniel.relationships[josiah.id] ?? 0;
+    const log = new TickLog(state.tick + 1);
+
+    const produced = applyDecision(state, josiah.id, { action: { type: "produce" }, speech: speechFor(nathaniel.id) }, log);
+    assert.ok(produced.action.ok);
+    assert.ok(produced.speech?.ok);
+    assert.deepEqual(log.events.map((event) => event.type), ["produce", "talk"]);
+    assert.equal(log.conversations.length, 1);
+    assert.equal(log.conversations[0]!.speakerId, josiah.id);
+    assert.equal(log.conversations[0]!.listenerId, nathaniel.id);
+    assert.equal(log.conversations[0]!.tone, "friendly");
+    assert.equal(log.events[1]!.targetId, nathaniel.id);
+    assert.ok((nathaniel.relationships[josiah.id] ?? 0) > regard);
+
+    const coal = nathaniel.inventory.coal;
+    const traded = applyDecision(
+      state,
+      nathaniel.id,
+      { action: { type: "buy", resource: "coal", quantity: 1 }, speech: speechFor(josiah.id, { aboutAgentId: "eliza-marlowe", tone: "hostile" }) },
+      log,
+    );
+    assert.ok(traded.action.ok);
+    assert.equal(nathaniel.inventory.coal, coal + 1);
+    assert.deepEqual(log.events.slice(2).map((event) => event.type), ["trade", "rumour"]);
+    assert.equal(log.conversations.at(-1)!.aboutId, "eliza-marlowe");
+    assert.deepEqual(checkInvariants(state), []);
+  });
+
+  test("a remark made before a move is heard at the place the speaker left", () => {
+    const { state, nathaniel, josiah } = setup();
+    const from = nathaniel.locationId;
+    const to = "tavern";
+    assert.equal(from, "colliery");
+    const log = new TickLog(state.tick + 1);
+    const outcome = applyDecision(state, nathaniel.id, { action: { type: "move", to }, speech: speechFor(josiah.id) }, log);
+    assert.ok(outcome.action.ok);
+    assert.ok(outcome.speech?.ok);
+    assert.equal(nathaniel.locationId, to);
+    assert.equal(log.events[0]!.type, "move");
+    assert.equal(log.events[1]!.type, "talk");
+    assert.equal(log.events[1]!.locationId, from);
+    assert.equal(log.conversations[0]!.locationId, from);
+  });
+
+  test("a remark to no one present is ignored and the action still runs", () => {
+    const { state, nathaniel, josiah } = setup();
+    const elsewhere = state.agents.find((agent) => agent.locationId !== nathaniel.locationId)!;
+    const bad: unknown[] = [
+      speechFor(elsewhere.id),
+      speechFor("nobody-at-all"),
+      speechFor(nathaniel.id),
+      speechFor(josiah.id, { aboutAgentId: "nobody-at-all" }),
+      speechFor(josiah.id, { aboutAgentId: josiah.id }),
+      speechFor(josiah.id, { message: "   " }),
+      { withAgentId: josiah.id },
+      "hello",
+      [],
+    ];
+    for (const speech of bad) {
+      const fresh = structuredClone(state);
+      const log = new TickLog(fresh.tick + 1);
+      const outcome = applyDecision(fresh, nathaniel.id, { action: { type: "rest" }, speech }, log);
+      assert.ok(outcome.action.ok, JSON.stringify(speech));
+      assert.equal(outcome.speech?.ok, false, JSON.stringify(speech));
+      assert.deepEqual(log.events.map((event) => event.type), ["rest"]);
+      assert.equal(log.conversations.length, 0);
+      assert.equal(JSON.stringify(fresh.agents.map((a) => a.relationships)), JSON.stringify(state.agents.map((a) => a.relationships)));
+    }
+  });
+
+  test("the converse action with a remark attached is not logged twice", () => {
+    const { state, nathaniel, josiah } = setup();
+    const log = new TickLog(state.tick + 1);
+    const outcome = applyDecision(
+      state,
+      nathaniel.id,
+      { action: { type: "converse", withAgentId: josiah.id, message: "Good morning.", tone: "neutral" }, speech: speechFor(josiah.id) },
+      log,
+    );
+    assert.ok(outcome.action.ok);
+    assert.equal(outcome.speech?.ok, false);
+    assert.equal(log.conversations.length, 1);
+    assert.equal(log.conversations[0]!.message, "Good morning.");
+    assert.equal(log.events.filter((event) => event.type === "talk").length, 1);
+  });
+
+  test("the model's optional speech is read, and a reply without it still works", async () => {
+    const { state, nathaniel, josiah } = setup();
+    const log = new TickLog(state.tick + 1);
+    const reply = extractJson(
+      JSON.stringify({ thought: "", action: { type: "rest" }, speech: speechFor(josiah.id) }),
+    );
+    const outcome = applyDecision(state, nathaniel.id, { action: reply.action, speech: reply.speech }, log);
+    assert.ok(outcome.speech?.ok);
+    assert.equal(log.conversations.length, 1);
+    const plain = applyDecision(state, nathaniel.id, { action: { type: "rest" }, speech: null }, new TickLog(state.tick + 1));
+    assert.equal(plain.speech, null);
+  });
+});
+
 describe("language model", () => {
   let server: Server;
   let answer: (body: { messages: { content: string }[]; response_format?: unknown; reasoning_effort?: string }) => { status: number; content: string };
@@ -212,6 +331,26 @@ describe("language model", () => {
     await decide(state, collier.id);
     assert.match(report, /- not produce, because your stores hold only 40/);
     assert.deepEqual([...efforts], ["low"]);
+  });
+
+  test("optional speech is offered in the prompt and read from the reply", async () => {
+    let system = "";
+    answer = (body) => {
+      system = body.messages[0]?.content ?? "";
+      return {
+        status: 200,
+        content:
+          '{"thought": "", "action": {"type": "rest"}, "speech": {"withAgentId": "josiah-thackeray", "message": "Morning.", "tone": "friendly"}}',
+      };
+    };
+    const state = createInitialState();
+    const { decide } = createLlmDecider(config());
+    const decision = await decide(state, "nathaniel-birch");
+    assert.match(system, /Speech \(optional\)/);
+    assert.deepEqual(decision.speech, { withAgentId: "josiah-thackeray", message: "Morning.", tone: "friendly", aboutAgentId: null });
+
+    answer = () => ({ status: 200, content: '{"thought": "", "action": {"type": "rest"}}' });
+    assert.equal((await decide(state, "nathaniel-birch")).speech, null);
   });
 
   test("a model that grants itself money gets nothing", async () => {

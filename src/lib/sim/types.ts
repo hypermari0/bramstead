@@ -203,10 +203,23 @@ export type Action =
 
 export type ActionType = Action["type"];
 
+/**
+ * A short remark made to someone at the same place, alongside the turn's main
+ * action. Unlike the "converse" action it costs no energy and no turn.
+ */
+export interface Speech {
+  withAgentId: string;
+  message: string;
+  tone: Tone;
+  aboutAgentId?: string | null;
+}
+
 export interface Decision {
   thought: string;
   /** Untrusted until the engine has parsed and validated it. */
   action: unknown;
+  /** Optional remark made alongside the action. Also re-validated by the engine. */
+  speech?: Speech | null;
   source: "mock" | "llm" | "fallback";
 }
 
