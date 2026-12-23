@@ -1,5 +1,7 @@
 "use client";
 
+import dynamic from "next/dynamic";
+import { useState, useSyncExternalStore } from "react";
 import { phaseOfTick } from "@/lib/sim/calendar";
 import type { Location, LocationId } from "@/lib/sim/types";
 import { AgentPortrait } from "./AgentPortrait";
@@ -39,13 +41,125 @@ const TALL: Sheet = {
   at: (location) => TALL_POSITIONS[location.id],
 };
 
+/** The diorama needs a browser with WebGL, so it is never rendered on the server. */
+const TownMap3D = dynamic(() => import("./TownMap3D"), {
+  ssr: false,
+  loading: () => (
+    <div className="grid aspect-[4/5] w-full place-items-center bg-[#14191e] text-sm text-ash md:aspect-[1000/640]">
+      Raising the town…
+    </div>
+  ),
+});
+
+type View = "2d" | "3d";
+
 export function TownMap() {
+  const preferred = useSyncExternalStore(subscribeToView, readView, () => "3d" as View);
+  const webgl = useSyncExternalStore(subscribeToNothing, hasWebGL, () => true);
+  const [failed, setFailed] = useState(false);
+  const can3D = webgl && !failed;
+  const view: View = preferred === "3d" && can3D ? "3d" : "2d";
+
   return (
     <section aria-label="Map of the town" className="overflow-hidden rounded-sm border border-seam bg-slate">
-      <SurveySheet sheet={WIDE} className="hidden aspect-[1000/640] md:block" />
-      <SurveySheet sheet={TALL} className="aspect-[400/760] md:hidden" />
+      <div className="flex items-center justify-between gap-3 border-b border-seam px-3 py-1.5">
+        <p className="min-w-0 truncate text-xs text-ash">
+          {view === "3d" ? "The town in relief" : "Survey of the town"}
+          {!can3D && preferred === "3d" ? (
+            <span className="text-rust"> · 3D is not available in this browser</span>
+          ) : null}
+        </p>
+        <div role="group" aria-label="Map view" className="flex shrink-0 rounded-sm border border-seam p-0.5">
+          {(["2d", "3d"] as const).map((option) => {
+            const unavailable = option === "3d" && !can3D;
+            return (
+              <button
+                key={option}
+                type="button"
+                aria-pressed={view === option}
+                disabled={unavailable}
+                title={unavailable ? "WebGL is not available in this browser" : undefined}
+                onClick={() => writeView(option)}
+                className={`rounded-[2px] px-2.5 py-0.5 text-xs font-semibold tracking-wider uppercase transition-colors ${
+                  view === option ? "bg-brass text-night" : "text-ash hover:text-linen disabled:cursor-not-allowed disabled:opacity-40"
+                }`}
+              >
+                {option}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+      {view === "3d" ? (
+        <TownMap3D onFailure={() => setFailed(true)} />
+      ) : (
+        <>
+          <SurveySheet sheet={WIDE} className="hidden aspect-[1000/640] md:block" />
+          <SurveySheet sheet={TALL} className="aspect-[400/760] md:hidden" />
+        </>
+      )}
     </section>
   );
+}
+
+// The reader's choice of view outlives the visit, and is shared by every open tab.
+const VIEW_KEY = "bramstead:map-view";
+let chosenView: View | null = null;
+const viewListeners = new Set<() => void>();
+
+function readView(): View {
+  if (chosenView === null) {
+    try {
+      chosenView = window.localStorage.getItem(VIEW_KEY) === "2d" ? "2d" : "3d";
+    } catch {
+      chosenView = "3d";
+    }
+  }
+  return chosenView;
+}
+
+function writeView(view: View): void {
+  chosenView = view;
+  try {
+    window.localStorage.setItem(VIEW_KEY, view);
+  } catch {
+    // Private browsing: the choice lasts as long as the page.
+  }
+  for (const listener of viewListeners) listener();
+}
+
+function subscribeToView(listener: () => void): () => void {
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== VIEW_KEY) return;
+    chosenView = null;
+    listener();
+  };
+  viewListeners.add(listener);
+  window.addEventListener("storage", onStorage);
+  return () => {
+    viewListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+let webglSupport: boolean | null = null;
+
+function hasWebGL(): boolean {
+  if (webglSupport === null) {
+    try {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("webgl2") ?? canvas.getContext("webgl");
+      webglSupport = context !== null;
+      context?.getExtension("WEBGL_lose_context")?.loseContext();
+    } catch {
+      webglSupport = false;
+    }
+  }
+  return webglSupport;
+}
+
+function subscribeToNothing(): () => void {
+  return () => {};
 }
 
 function SurveySheet({ sheet, className }: { sheet: Sheet; className: string }) {
