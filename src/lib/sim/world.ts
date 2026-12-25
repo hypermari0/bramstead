@@ -179,12 +179,26 @@ export const RECIPES: Record<Resource, Recipe> = {
   },
 };
 
+/**
+ * A skill at or above this is a trade: the person served an apprenticeship in
+ * it and may work that site. A lower skill is a knack, and the guild will not
+ * let them practise it. So each good is made only by its own tradesmen, and
+ * everyone else must buy it from them or at the market.
+ */
+export const CRAFT_SKILL = 1;
+
 export const RULES = {
+  /** Output multiplier for anyone working outside a trade of their own (never allowed to produce). */
   unskilled: 0.6,
   carryLimit: 40,
   maxTradeQuantity: 20,
   /** Share of the listed price kept by the tally clerk when goods are sold. */
   sellToll: 0.05,
+  /**
+   * Merchants (those with no trade of their own) hold the Wharf's carrying
+   * licence: the clerk takes no toll on what they sell away from the works.
+   */
+  merchantToll: 0,
   /** Discount for buying a good where it is made. */
   sourceDiscount: 0.2,
   canalToll: 0.1,
@@ -194,6 +208,10 @@ export const RULES = {
   talkEnergy: 2,
   restEnergy: 45,
   nightEnergy: 25,
+  /** Below this, a person stays abed instead of going to the Red Lion at night. */
+  nightOutEnergy: 12,
+  /** A pint by the fire at the Red Lion, paid to the keeper when she is there. */
+  pint: 0.15,
   /** Lodging, rates and wages, due every evening. */
   lodging: 1.2,
   /** Money above this sum tempts its owner into servants, horses and repairs. */
@@ -219,3 +237,18 @@ export const RULES = {
   messageLength: 280,
   thoughtLength: 240,
 } as const;
+
+/** The goods a person may make: those of their own trade. */
+export function tradesOf(agent: { skills: Partial<Record<Resource, number>> }): Resource[] {
+  return (Object.keys(RECIPES) as Resource[]).filter((resource) => (agent.skills[resource] ?? 0) >= CRAFT_SKILL);
+}
+
+/** True when `resource` is the person's own trade. */
+export function practises(agent: { skills: Partial<Record<Resource, number>> }, resource: Resource): boolean {
+  return (agent.skills[resource] ?? 0) >= CRAFT_SKILL;
+}
+
+/** Merchants have no trade of their own: they live by buying, carrying and selling. */
+export function isMerchant(agent: { skills: Partial<Record<Resource, number>> }): boolean {
+  return tradesOf(agent).length === 0;
+}

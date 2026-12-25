@@ -2,14 +2,14 @@
  * Client for any OpenAI-compatible chat endpoint. The town is meant to be
  * played by Muse Glimmer.
  */
-import { dateLabel, dayOfTick, phaseOfTick } from "./calendar";
+import { dateLabel, dayOfTick, isTavernNight, phaseOfTick } from "./calendar";
 import { carried, findAgent, matterTerms, outputOf, parseSpeech, validateAction } from "./engine";
 import { quoteBuy, quoteSell, recentAverage } from "./market";
 import { decideMock } from "./mock";
 import { formatMoney } from "./money";
 import { mattersFor } from "./social";
-import { RESOURCES, type Agent, type Decider, type Decision, type GazetteEdition, type LocationId, type Traits, type TownState } from "./types";
-import { getLocation, LOCATIONS, RECIPES, routeBetween, RULES } from "./world";
+import { RESOURCES, type Agent, type Decider, type Decision, type GazetteEdition, type LocationId, type Resource, type Traits, type TownState } from "./types";
+import { getLocation, isMerchant, LOCATIONS, practises, RECIPES, routeBetween, RULES } from "./world";
 
 export interface LlmConfig {
   baseUrl: string;
@@ -114,13 +114,40 @@ export function describeTemperament(traits: Pick<Traits, "sociability" | "temper
   return `${company} ${temper}`;
 }
 
+/** Who may make each good, and who needs it: the agent's own place in the town's chain of trades. */
+export function describeTrades(state: TownState, agent: Agent): string {
+  const people = (ids: Agent[]) => ids.map((a) => `${a.name} ("${a.id}")`).join(", ") || "nobody at present";
+  const makers = (resource: Resource) => state.agents.filter((a) => a.id !== agent.id && practises(a, resource));
+  const lines = RESOURCES.map((resource) => {
+    const recipe = RECIPES[resource];
+    const inputs = RESOURCES.filter((r) => recipe.inputs[r]).map((r) => `${recipe.inputs[r]} ${r}`).join(" and ");
+    return practises(agent, resource)
+      ? `- ${resource}: YOUR TRADE. Made at "${recipe.locationId}" from ${inputs}; you make ${outputOf(agent, resource)} per spell of work.${makers(resource).length > 0 ? ` Also made by ${people(makers(resource))}, who compete with you.` : " Nobody else in town makes it."}`
+      : `- ${resource}: not your trade, so you may not make it. Made at "${recipe.locationId}" from ${inputs}, only by ${people(makers(resource))}.`;
+  });
+
+  const mine = RESOURCES.filter((r) => practises(agent, r));
+  const place: string[] = [];
+  if (mine.length === 0) {
+    place.push(
+      "You have no trade of your own: you are a merchant. You may not make anything, but the tally clerk takes no toll when you sell at the wharf or the exchange, and any household that lacks coal or beer at night buys it from you, at a tenth over the listed price, if you hold more than your own night's need. You live by buying where goods are made or cheap, carrying them to where they are wanted, and bargaining with the tradesmen who need them.",
+    );
+  }
+  for (const resource of mine) {
+    const recipe = RECIPES[resource];
+    const needs = RESOURCES.filter((r) => recipe.inputs[r]).map((r) => `${r} (from ${people(makers(r))})`);
+    const buyers = RESOURCES.filter((r) => RECIPES[r].inputs[resource] && r !== resource).map(
+      (r) => `${people(state.agents.filter((a) => a.id !== agent.id && practises(a, r)))} need it to make ${r}`,
+    );
+    place.push(`Your work needs ${needs.join(" and ")}. You cannot make these yourself.`);
+    if (buyers.length > 0) place.push(`Your ${resource} is wanted: ${buyers.join("; ")}.`);
+  }
+  return `${lines.join("\n")}\n${place.join(" ")}`;
+}
+
 export function systemPrompt(state: TownState, agentId: string): string {
   const agent = findAgent(state, agentId)!;
-  const recipes = RESOURCES.map((resource) => {
-    const recipe = RECIPES[resource];
-    const inputs = RESOURCES.filter((r) => recipe.inputs[r]).map((r) => `${recipe.inputs[r]} ${r}`);
-    return `- ${resource}: made at "${recipe.locationId}" from ${inputs.join(" and ")}. You would make ${outputOf(agent, resource)}.`;
-  }).join("\n");
+  const recipes = describeTrades(state, agent);
 
   return `You are ${agent.name}, ${agent.profession.toLowerCase()} in the English town of Bramstead in the 1790s.
 ${agent.bio}
@@ -130,11 +157,18 @@ ${describeTemperament(agent.traits)}
 You have no assigned mission. Live as this person would, and decide for yourself what matters: you may set yourself a purpose of your own (see "intention" below). You remember what people have done to you and for you, and you keep, or break, your word.
 
 How the town works:
-- Every evening you pay about ${formatMoney(RULES.lodging)} for lodging, and use 1 coal and 1 beer. Whatever you lack is bought for you at a dearer price. What you cannot pay becomes debt.
+- Every evening you pay about ${formatMoney(RULES.lodging)} for lodging, and use 1 coal and 1 beer. Whatever you lack is bought for you at a tenth over the listed price: from a merchant who has it to spare, or else from the market. What you cannot pay becomes debt.
 - Debt grows 2% a day. If it passes your credit limit you are bankrupt and lose your goods.
 - Scarce goods are dear and plentiful goods are cheap. Large orders move the price against you.
 - Goods cost less where they are made. The wharf and the exchange pay the full market price.
+- Every good is made only by its own tradesmen. Nobody may work outside their trade, so each trade lives on the others:
 ${recipes}
+
+The day and the night:
+- Morning, midday and afternoon are for work, travel, the market and the bank.
+- In the evening the works, the market and the bank shut. Everyone who is not worn out is taken to the Red Lion tavern for the night without spending a turn; you go back to where you were at first light.
+- At night your action may only be "converse", "negotiate" (face to face, with anyone in the taproom) or "rest" (a pint by the fire, paid to the keeper). Answers, proposals and a remark alongside your action all work at night.
+- The night is when the town settles things: answer what was said to you, pass on what you know of others, take up or turn down offers, give your word or keep it, strike bargains with the trades you depend on, and have it out with a rival if you must. Later speakers hear what earlier ones said that same night.
 
 Reply with one JSON object and nothing else:
 {"thought": "one or two private sentences in your own voice", "action": { ... }, "speech": { ... }, "answer": { ... }, "proposal": { ... }, "intention": { ... }}
@@ -170,7 +204,7 @@ Answer (optional): reply to one of your open matters (listed under "Open matters
 Proposal (optional): send word privately to anyone in town, near or far. Costs nothing.
 {"kind":"offer"|"promise","toAgentId":"<person id>","side":"buy"|"sell","resource":"<good>","quantity":<whole number>,"unitPrice":<pounds per unit>,"note":"<optional few words>"}
 - An offer stays open for one day for them to accept, refuse or counter. You must hold the goods (or the money) now, and still have them when they accept, or you will be thought a cheat.
-- A promise is your word to hand over goods within two days (side is always "sell"; unitPrice 0 makes it a gift). Keep it with an answer of "keep". A broken promise is long remembered.
+- A promise is your word to give goods as a gift within two days, whether or not you hold them yet (side is always "sell", unitPrice always 0). If you want paying, make an offer: a promise with a price is treated as an offer, and nobody pays until they accept. Keep a promise with an answer of "keep". A broken promise is long remembered.
 
 Intention (optional): a purpose of your own for the coming days, in your own words. Nobody sets it for you.
 {"goal":"<what you mean to bring about>","status":"set"|"done"|"drop"}
@@ -197,46 +231,29 @@ export function situation(state: TownState, agentId: string): string {
   const here = getLocation(agent.locationId);
   const nameOf = (id: string) => findAgent(state, id)?.name ?? id;
   const bankrupt = agent.status === "bankrupt";
+  const night = isTavernNight(tick);
   const can: string[] = [];
 
-  can.push(`move one leg along the way to any place (${here.links.map((link) => `"${link.to}" is next door by ${link.kind}`).join(", ")}; farther places are reached leg by leg, see Routes from here)`);
-  if (!bankrupt && here.produces) {
-    const recipe = RECIPES[here.produces];
-    const ready = RESOURCES.every((r) => agent.inventory[r] >= (recipe.inputs[r] ?? 0));
-    if (validateAction(state, agent, { type: "produce" }) === null) {
-      can.push(`produce ${here.produces} (uses ${recipe.energy} energy)`);
-    } else if (!ready) can.push("not produce, because you lack the materials");
-    else if (agent.energy < recipe.energy) can.push("not produce, because you lack the energy");
-    else can.push(`not produce, because your stores hold only ${RULES.carryLimit} goods. Sell some first`);
-  }
-  if (!bankrupt) {
-    for (const resource of here.marketGoods) {
-      const stock = state.market[resource].stock;
-      const room = RULES.carryLimit - carried(agent);
-      const most = Math.min(stock, room, RULES.maxTradeQuantity);
-      if (most > 0) {
-        const lot = Math.min(5, most);
-        can.push(`buy ${resource}, at most ${most} (${lot} would cost ${quoteBuy(state.market, resource, lot, here.id).toFixed(2)} pounds)`);
-      }
-      const held = Math.min(agent.inventory[resource], RULES.maxTradeQuantity);
-      if (held > 0) can.push(`sell ${resource}, at most ${held} (all would bring ${quoteSell(state.market, resource, held, here.id).toFixed(2)} pounds)`);
-    }
-    if (here.id === "exchange") {
-      const room = Math.min(agent.creditLimit - agent.debt, state.treasury);
-      if (room >= RULES.minLoan) can.push(`borrow up to ${room.toFixed(2)} pounds`);
-      if (agent.debt > 0) can.push(`repay up to ${Math.min(agent.debt, agent.pounds).toFixed(2)} pounds`);
-    }
+  if (night) {
+    const others = state.agents.filter((other) => other.id !== agent.id && other.locationId === agent.locationId);
+    if (others.length > 0) can.push(bankrupt ? "converse with anyone here" : "converse or negotiate face to face with anyone here");
+    can.push(here.id === "tavern" ? `rest: a pint by the fire (${formatMoney(RULES.pint)} to the keeper, if she is here)` : "rest");
+    can.push("not work, travel, go to market or go to the bank: everything is shut until morning");
+  } else {
+    can.push(...dayChoices(state, agent, bankrupt));
   }
   const present = state.agents.filter((other) => other.id !== agent.id && other.locationId === agent.locationId);
-  if (present.length > 0) can.push(bankrupt ? "converse with anyone here" : "converse or negotiate with anyone here");
-  can.push("rest");
+  if (!night) {
+    if (present.length > 0) can.push(bankrupt ? "converse with anyone here" : "converse or negotiate with anyone here");
+    can.push("rest");
+  }
 
   const goods = (inventory: Record<string, number>) => RESOURCES.map((r) => `${inventory[r]} ${r}`).join(", ");
   const turn = (t: number) => `day ${dayOfTick(t)}, ${phaseOfTick(t).toLowerCase()}`;
   const regardOf = (id: string) => agent.relationships[id] ?? 0;
   const justSaid = state.conversations
     .filter((c) => c.listenerId === agent.id && c.tick >= tick - 1 && present.some((o) => o.id === c.speakerId))
-    .slice(-3)
+    .slice(night ? -5 : -3)
     .map((c) => `- ${nameOf(c.speakerId)} ("${c.speakerId}"), ${c.tick === tick ? "just now" : "a little while ago"}${c.aboutId ? `, speaking of ${nameOf(c.aboutId)}` : ""}: ${JSON.stringify(c.message)}`);
   const heard = state.conversations
     .filter((c) => c.listenerId === agent.id || c.speakerId === agent.id)
@@ -244,14 +261,19 @@ export function situation(state: TownState, agentId: string): string {
     .map((c) => `- ${nameOf(c.speakerId)} to ${nameOf(c.listenerId)}: ${JSON.stringify(c.message)}`);
   const overheard = state.conversations
     .filter((c) => c.locationId === agent.locationId && c.tick >= tick - 1 && c.listenerId !== agent.id && c.speakerId !== agent.id)
-    .slice(-3)
+    .slice(night ? -8 : -3)
     .map((c) => `- ${nameOf(c.speakerId)} to ${nameOf(c.listenerId)}: ${JSON.stringify(c.message)}`);
   const news = state.events
     .filter((e) => ["price_swing", "bankruptcy", "town", "alliance", "rivalry"].includes(e.type))
     .slice(-4)
     .map((e) => `- ${e.summary}`);
 
-  return `${dateLabel(dayOfTick(tick))}, ${phaseOfTick(tick).toLowerCase()}. You are at ${here.name}.
+  const scene = night
+    ? here.id === "tavern"
+      ? " It is night: the town has gathered at the Red Lion, and the works, the market and the bank are shut until morning."
+      : " It is night, and you are too worn out to go to the Red Lion. Everything is shut until morning."
+    : "";
+  return `${dateLabel(dayOfTick(tick))}, ${night ? "night" : phaseOfTick(tick).toLowerCase()}. You are at ${here.name}.${scene}
 You have ${agent.pounds.toFixed(2)} pounds, a debt of ${agent.debt.toFixed(2)} (limit ${agent.creditLimit.toFixed(2)}), energy ${agent.energy} of 100, and ${goods(agent.inventory)}.${bankrupt ? "\nYou are BANKRUPT. You may only move, converse or rest." : ""}
 
 Market prices per unit in pounds: ${RESOURCES.map((r) => `${r} ${state.market[r].price.toFixed(2)} (lately about ${recentAverage(state.market[r]).toFixed(2)}, ${state.market[r].stock} in stock)`).join("; ")}.
@@ -292,6 +314,42 @@ ${news.join("\n") || "- none"}
 
 Now you can:
 ${can.map((line) => `- ${line}`).join("\n")}`;
+}
+
+/** What can be done by day where the agent stands. */
+function dayChoices(state: TownState, agent: Agent, bankrupt: boolean): string[] {
+  const here = getLocation(agent.locationId);
+  const can: string[] = [];
+  can.push(`move one leg along the way to any place (${here.links.map((link) => `"${link.to}" is next door by ${link.kind}`).join(", ")}; farther places are reached leg by leg, see Routes from here)`);
+  if (!bankrupt && here.produces) {
+    const recipe = RECIPES[here.produces];
+    const ready = RESOURCES.every((r) => agent.inventory[r] >= (recipe.inputs[r] ?? 0));
+    if (validateAction(state, agent, { type: "produce" }) === null) {
+      can.push(`produce ${here.produces} (uses ${recipe.energy} energy)`);
+    } else if (!practises(agent, here.produces)) can.push(`not produce, because ${here.produces} is not your trade`);
+    else if (!ready) can.push("not produce, because you lack the materials");
+    else if (agent.energy < recipe.energy) can.push("not produce, because you lack the energy");
+    else can.push(`not produce, because your stores hold only ${RULES.carryLimit} goods. Sell some first`);
+  }
+  if (!bankrupt) {
+    for (const resource of here.marketGoods) {
+      const stock = state.market[resource].stock;
+      const room = RULES.carryLimit - carried(agent);
+      const most = Math.min(stock, room, RULES.maxTradeQuantity);
+      if (most > 0) {
+        const lot = Math.min(5, most);
+        can.push(`buy ${resource}, at most ${most} (${lot} would cost ${quoteBuy(state.market, resource, lot, here.id).toFixed(2)} pounds)`);
+      }
+      const held = Math.min(agent.inventory[resource], RULES.maxTradeQuantity);
+      if (held > 0) can.push(`sell ${resource}, at most ${held} (all would bring ${quoteSell(state.market, resource, held, here.id, isMerchant(agent)).toFixed(2)} pounds)`);
+    }
+    if (here.id === "exchange") {
+      const room = Math.min(agent.creditLimit - agent.debt, state.treasury);
+      if (room >= RULES.minLoan) can.push(`borrow up to ${room.toFixed(2)} pounds`);
+      if (agent.debt > 0) can.push(`repay up to ${Math.min(agent.debt, agent.pounds).toFixed(2)} pounds`);
+    }
+  }
+  return can;
 }
 
 function intentionLines(agent: Agent, tick: number): string {

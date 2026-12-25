@@ -21,6 +21,12 @@ type AgentSeed = Omit<
 
 // Nobody here is given a goal. Each has a trade, a purse, a temper and some
 // opinions of the neighbours. What they do with them is their own affair.
+//
+// A skill of 1 or more is a trade (see CRAFT_SKILL): colliers raise coal,
+// the ironworks cast iron, the mill weaves cotton and the Red Lion brews.
+// Nobody may work outside their trade, so every trade lives on the others.
+// The boatman, the factor and the broker have no trade: they are merchants,
+// who carry goods to where they are wanted and pay the clerk no toll.
 const AGENTS: AgentSeed[] = [
   {
     id: "josiah-thackeray",
@@ -29,7 +35,7 @@ const AGENTS: AgentSeed[] = [
     bio: "Leases the north shafts from a landlord he has never met. Counts every candle that goes underground.",
     personality: ["Tight-fisted", "Early riser", "Slow to forgive"],
     traits: { thrift: 0.9, boldness: 0.35, sociability: 0.35, temper: 0.6 },
-    skills: { coal: 1.35, iron: 0.7 },
+    skills: { coal: 1.35 },
     locationId: "colliery",
     pounds: 46,
     creditLimit: 70,
@@ -75,7 +81,7 @@ const AGENTS: AgentSeed[] = [
     bio: "A journeyman smith who keeps other people’s engines running and draws his own on the backs of bills.",
     personality: ["Ingenious", "Absent-minded", "Honest to a fault"],
     traits: { thrift: 0.5, boldness: 0.6, sociability: 0.45, temper: 0.15 },
-    skills: { iron: 1.2, cotton: 0.8 },
+    skills: { iron: 1.2 },
     locationId: "foundry",
     pounds: 17,
     creditLimit: 35,
@@ -121,7 +127,7 @@ const AGENTS: AgentSeed[] = [
     bio: "Lives aboard the narrowboat Patience with a dog and a great many opinions about lock-keepers.",
     personality: ["Restless", "Cheerful", "Never in a hurry"],
     traits: { thrift: 0.35, boldness: 0.65, sociability: 0.85, temper: 0.2 },
-    skills: { coal: 0.8 },
+    skills: {},
     locationId: "wharf",
     pounds: 24,
     creditLimit: 40,
@@ -136,7 +142,7 @@ const AGENTS: AgentSeed[] = [
     bio: "Came from Liverpool with one trunk and a list of buyers. Has never yet told anyone what she paid for a thing.",
     personality: ["Persuasive", "Secretive", "Quick to see a chance"],
     traits: { thrift: 0.55, boldness: 0.8, sociability: 0.7, temper: 0.3 },
-    skills: { cotton: 0.8 },
+    skills: {},
     locationId: "wharf",
     pounds: 54,
     creditLimit: 80,

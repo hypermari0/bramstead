@@ -1,4 +1,4 @@
-import { dayOfTick } from "./calendar";
+import { dateLabel, dayOfTick, isTavernNight } from "./calendar";
 import { toShilling } from "./money";
 import { RESOURCES, type Agent, type GazetteEdition, type Market, type Resource, type TownEvent } from "./types";
 
@@ -13,7 +13,7 @@ const MOMENTS = 7;
 const QUOTES = 3;
 const FORTUNES = 3;
 
-export type MomentKind = "ruin" | "credit" | "price" | "trade" | "bond" | "news";
+export type MomentKind = "ruin" | "credit" | "price" | "trade" | "bond" | "news" | "quarrel" | "broken" | "pact";
 
 export interface DigestMoment {
   id: string;
@@ -25,7 +25,7 @@ export interface DigestMoment {
 }
 
 /** The kinds of moment that are news in themselves, as against the day's ordinary business. */
-const NOTABLE: readonly MomentKind[] = ["ruin", "news", "bond", "price"];
+const NOTABLE: readonly MomentKind[] = ["ruin", "news", "bond", "price", "quarrel", "broken"];
 
 export function isNotable(kind: MomentKind): boolean {
   return NOTABLE.includes(kind);
@@ -57,6 +57,29 @@ export interface DigestPrice {
   high: number;
 }
 
+/** One line said at the Red Lion, and the answer it got. */
+export interface DigestExchange {
+  speakerId: string | null;
+  speaker: string;
+  message: string;
+  answererId: string | null;
+  answerer: string;
+  answer: string;
+  hostile: boolean;
+}
+
+/**
+ * The arc of one day in the town: what happened at work by daylight, and
+ * what was settled, or fell apart, at the Red Lion that night.
+ */
+export interface DigestDay {
+  day: number;
+  dateLabel: string;
+  byDay: string[];
+  atNight: string[];
+  exchange: DigestExchange | null;
+}
+
 export interface DigestFortune {
   agentId: string;
   name: string;
@@ -78,6 +101,8 @@ export interface Digest {
   moments: DigestMoment[];
   /** Newest first. */
   quotes: DigestQuote[];
+  /** Newest first: each day's work, then its night at the Red Lion. */
+  days: DigestDay[];
   prices: DigestPrice[];
   gainers: DigestFortune[];
   losers: DigestFortune[];
@@ -170,12 +195,18 @@ export function buildDigest(source: DigestSource, window = DIGEST_TICKS): Digest
   const consider = (event: TownEvent, kind: MomentKind, weight: number) =>
     candidates.push({ id: event.id, tick: event.tick, kind, text: event.summary, agentId: event.agentId, weight });
 
+  // What passed between people ranks above what happened to prices.
   for (const event of ofType("bankruptcy")) consider(event, "ruin", 1000);
+  for (const event of ofType("rivalry")) consider(event, "bond", 80);
+  for (const event of ofType("alliance")) consider(event, "bond", 74);
+  for (const event of ofType("matter").filter((e) => e.data.outcome === "broken")) consider(event, "broken", 72);
+  for (const event of ofType("talk").filter((e) => e.data.confront === true)) consider(event, "quarrel", 68);
+  for (const event of ofType("town")) consider(event, "news", 64);
+  for (const event of largest(ofType("deal").filter((e) => e.data.outcome === "kept" || e.data.outcome === "accepted"), "total", 2)) {
+    consider(event, "pact", 46 + num(event.data.total) / 4);
+  }
   for (const event of ofType("discharge")) consider(event, "ruin", 40);
-  for (const event of ofType("town")) consider(event, "news", 70);
-  for (const event of ofType("rivalry")) consider(event, "bond", 62);
-  for (const event of ofType("alliance")) consider(event, "bond", 58);
-  for (const event of ofType("price_swing")) consider(event, "price", 52);
+  for (const event of ofType("price_swing")) consider(event, "price", 40);
   for (const event of largest(ofType("loan"), "amount", 2)) consider(event, "credit", 30 + num(event.data.amount) / 2);
   for (const event of largest(events.filter(isSale), "total", 2)) consider(event, "trade", 24 + num(event.data.total) / 2);
 
@@ -192,7 +223,13 @@ export function buildDigest(source: DigestSource, window = DIGEST_TICKS): Digest
       const hostile = event.data.tone === "hostile";
       const about = typeof event.data.aboutId === "string" ? event.data.aboutId : null;
       const message = String(event.data.message).trim();
-      const weight = (hostile ? 30 : 0) + (event.type === "rumour" ? 20 : 0) + (about ? 10 : 0) + Math.min(message.length, 160) / 16;
+      const weight =
+        (hostile ? 30 : 0) +
+        (event.data.confront === true ? 20 : 0) +
+        (event.type === "rumour" ? 20 : 0) +
+        (about ? 10 : 0) +
+        (isTavernNight(event.tick) ? 8 : 0) +
+        Math.min(message.length, 160) / 16;
       return { event, hostile, about, message, weight };
     })
     .sort((a, b) => b.weight - a.weight || b.event.tick - a.event.tick);
@@ -232,6 +269,8 @@ export function buildDigest(source: DigestSource, window = DIGEST_TICKS): Digest
     };
   });
 
+  const days = dayArcs(events, nameOf);
+
   return {
     tick,
     firstTick,
@@ -241,6 +280,7 @@ export function buildDigest(source: DigestSource, window = DIGEST_TICKS): Digest
     headlines,
     moments,
     quotes,
+    days,
     prices,
     gainers,
     losers,
@@ -253,4 +293,135 @@ export function buildDigest(source: DigestSource, window = DIGEST_TICKS): Digest
       remarks: ofType("talk", "rumour").length,
     },
   };
+}
+
+/** One line spoken, and the answer to it, from the same night. */
+export interface Exchange {
+  first: TownEvent;
+  answer: TownEvent;
+  weight: number;
+}
+
+export function spokenMessage(event: TownEvent): string {
+  return typeof event.data.message === "string" ? event.data.message.trim() : "";
+}
+
+/**
+ * The best exchange of words in a set of events: a remark and the reply to it
+ * by the person it was made to. Hard words, gossip and confrontations make the
+ * better story, and so does a longer line.
+ */
+export function bestExchange(events: TownEvent[]): Exchange | null {
+  const spoken = events.filter((e) => (e.type === "talk" || e.type === "rumour") && spokenMessage(e) !== "");
+  let best: Exchange | null = null;
+  for (const answer of spoken) {
+    if (answer.data.reply !== true) continue;
+    const first = [...spoken]
+      .filter(
+        (e) =>
+          e.tick === answer.tick &&
+          e.seq < answer.seq &&
+          e.agentId === answer.targetId &&
+          e.targetId === answer.agentId,
+      )
+      .at(-1);
+    if (!first) continue;
+    const heat = (e: TownEvent) =>
+      (e.data.tone === "hostile" ? 30 : e.data.tone === "friendly" ? 6 : 0) +
+      (e.data.confront === true ? 25 : 0) +
+      (e.type === "rumour" ? 15 : 0);
+    const weight = heat(first) + heat(answer) + Math.min(spokenMessage(first).length + spokenMessage(answer).length, 240) / 24;
+    if (!best || weight > best.weight) best = { first, answer, weight };
+  }
+  return best;
+}
+
+/** The most lines told for each half of a day. */
+const ARC_LINES = 3;
+
+/** How much an event is worth telling in a day's arc. Social outcomes come before trade. */
+function arcWeight(event: TownEvent): number {
+  switch (event.type) {
+    case "bankruptcy":
+      return 1000;
+    case "rivalry":
+      return 90;
+    case "alliance":
+      return 75;
+    case "town":
+      return 70;
+    case "price_swing":
+      return 45;
+    case "talk":
+      return event.data.confront === true ? 85 : 0;
+    case "matter":
+      return event.data.outcome === "broken" ? 80 : event.data.outcome === "opened" && event.data.kind === "promise" ? 50 : event.data.outcome === "refused" ? 35 : 0;
+    case "deal":
+      if (event.data.outcome === "kept" || event.data.outcome === "accepted") return 60 + num(event.data.total) / 4;
+      return event.data.accepted === true ? 40 + num(event.data.total) / 4 : 0;
+    case "loan":
+      return 25 + num(event.data.amount) / 4;
+    case "trade":
+      return 10 + num(event.data.total) / 8;
+    default:
+      return 0;
+  }
+}
+
+function strongest(events: TownEvent[]): string[] {
+  return events
+    .map((event) => ({ event, weight: arcWeight(event) }))
+    .filter(({ weight }) => weight > 0)
+    .sort((a, b) => b.weight - a.weight || a.event.tick - b.event.tick || a.event.seq - b.event.seq)
+    .slice(0, ARC_LINES)
+    .sort((a, b) => a.event.tick - b.event.tick || a.event.seq - b.event.seq)
+    .map(({ event }) => event.summary);
+}
+
+const UNITS: Record<Resource, string> = {
+  coal: "tons of coal",
+  iron: "bars of iron",
+  cotton: "bolts of cotton",
+  beer: "barrels of beer",
+};
+
+/** Each day in the window, newest first, told as its working hours and then its night. */
+function dayArcs(events: TownEvent[], nameOf: (id: string | null) => string): DigestDay[] {
+  const byDay = new Map<number, TownEvent[]>();
+  for (const event of events) byDay.set(event.day, [...(byDay.get(event.day) ?? []), event]);
+  return [...byDay]
+    .sort((a, b) => b[0] - a[0])
+    .map(([day, list]) => {
+      const daylight = list.filter((event) => !isTavernNight(event.tick));
+      const night = list.filter((event) => isTavernNight(event.tick));
+
+      const made = new Map<Resource, number>();
+      for (const event of daylight.filter((e) => e.type === "produce")) {
+        const resource = event.data.resource as Resource;
+        made.set(resource, (made.get(resource) ?? 0) + num(event.data.quantity));
+      }
+      const work =
+        made.size > 0
+          ? [`The works turned out ${[...made].map(([resource, n]) => `${n} ${UNITS[resource]}`).join(", ")}.`]
+          : [];
+
+      const exchange = bestExchange(night);
+      return {
+        day,
+        dateLabel: dateLabel(day),
+        byDay: [...work, ...strongest(daylight)].slice(0, ARC_LINES + 1),
+        atNight: strongest(night),
+        exchange: exchange
+          ? {
+              speakerId: exchange.first.agentId,
+              speaker: nameOf(exchange.first.agentId),
+              message: String(exchange.first.data.message).trim(),
+              answererId: exchange.answer.agentId,
+              answerer: nameOf(exchange.answer.agentId),
+              answer: String(exchange.answer.data.message).trim(),
+              hostile: exchange.first.data.tone === "hostile" || exchange.answer.data.tone === "hostile",
+            }
+          : null,
+      };
+    });
 }

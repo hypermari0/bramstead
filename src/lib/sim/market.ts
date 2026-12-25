@@ -37,6 +37,8 @@ export function quoteSell(
   resource: Resource,
   quantity: number,
   locationId: LocationId,
+  /** A merchant pays no clerk's toll away from the works (see RULES.merchantToll). */
+  merchant = false,
 ): number {
   const entry = market[resource];
   let total = 0;
@@ -46,7 +48,9 @@ export function quoteSell(
   // be bought and sold back on the same spot at a profit.
   const toll = isSource(resource, locationId)
     ? RULES.sellToll + RULES.sourceDiscount
-    : RULES.sellToll;
+    : merchant
+      ? RULES.merchantToll
+      : RULES.sellToll;
   return toShilling(total * (1 - toll));
 }
 
