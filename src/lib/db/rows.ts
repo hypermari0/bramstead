@@ -1,5 +1,6 @@
 import { dateLabel, dayOfTick, phaseOfTick } from "../sim/calendar";
 import type { TickResult } from "../sim/simulate";
+import { normalizeIntention, normalizeMemories } from "../sim/social";
 import {
   RESOURCES,
   type Agent,
@@ -29,6 +30,7 @@ export function worldRow(state: TownState, mind: Mind): Row {
     date_label: dateLabel(dayOfTick(state.tick)),
     treasury: state.treasury,
     bonds: state.bonds,
+    matters: state.matters ?? [],
     mind,
   };
 }
@@ -69,6 +71,8 @@ export function agentRow(agent: Agent): Row {
     recent_actions: agent.recentActions,
     discharge_tick: agent.dischargeTick,
     bankruptcies: agent.bankruptcies,
+    memories: agent.memories ?? [],
+    intention: agent.intention ?? null,
   };
 }
 
@@ -179,6 +183,9 @@ export function toAgent(row: Row): Agent {
     recentActions: row.recent_actions as Agent["recentActions"],
     dischargeTick: row.discharge_tick === null ? null : Number(row.discharge_tick),
     bankruptcies: Number(row.bankruptcies),
+    // Rows saved before social memory existed have neither column.
+    memories: normalizeMemories(row.memories),
+    intention: normalizeIntention(row.intention),
   };
 }
 

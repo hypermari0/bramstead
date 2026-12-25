@@ -1,8 +1,10 @@
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import type { Mind } from "../db/rows";
+import { ensureSchema } from "../db/migrate";
 import { commitTick, loadTown } from "../db/town";
 import { createInitialState } from "./seed";
+import { normalizeSocial } from "./social";
 import type { TickResult } from "./simulate";
 import type { TownState } from "./types";
 
@@ -19,6 +21,9 @@ export class DatabaseStore implements Store {
   constructor(private readonly url: string) {}
 
   async load(): Promise<TownState> {
+    // The worker is the only writer, so it brings the schema up to date before
+    // its first read. The statements are idempotent and skipped once applied.
+    await ensureSchema(this.url);
     return (await loadTown(this.url)).state;
   }
 
@@ -37,7 +42,7 @@ export class FileStore implements Store {
 
   async load(): Promise<TownState> {
     try {
-      return JSON.parse(await readFile(this.path, "utf8")) as TownState;
+      return normalizeSocial(JSON.parse(await readFile(this.path, "utf8")) as TownState);
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return createInitialState();
       throw error;

@@ -6,10 +6,11 @@
  * its proposals go through the same engine checks as any others.
  */
 import { phaseOfTick } from "./calendar";
-import { carried, findAgent, outputOf, skillAt, validateAction } from "./engine";
+import { carried, findAgent, outputOf, reservationPrice, skillAt, validateAction } from "./engine";
 import { quoteBuy, quoteSell } from "./market";
 import { toShilling } from "./money";
 import { createRng, type Rng } from "./rng";
+import { mattersFor, SOCIAL } from "./social";
 import {
   RESOURCES,
   type Action,
@@ -112,10 +113,40 @@ export function decideMock(state: TownState, agentId: string): Decision {
     .map((option) => ({ ...option, score: option.score * (0.8 + rng.next() * 0.4) }))
     .sort((a, b) => b.score - a.score)[0];
 
+  const answer = agent.status === "bankrupt" ? null : answerMatters(state, agent);
   if (!best) {
-    return { thought: "I can do no more today.", action: { type: "rest" }, source: "mock" };
+    return { thought: "I can do no more today.", action: { type: "rest" }, answer, source: "mock" };
   }
-  return { thought: best.thought, action: best.action, source: "mock" };
+  return { thought: best.thought, action: best.action, answer, source: "mock" };
+}
+
+/**
+ * Answers the most pressing open matter, if any: keeps a promise it can keep,
+ * and takes, counters or refuses an offer by the same reckoning it uses when
+ * haggling face to face.
+ */
+export function answerMatters(state: TownState, agent: Agent): { matterId: string; reply: string; unitPrice?: number } | null {
+  const { toMe, fromMe } = mattersFor(state, agent.id);
+  const keepable = fromMe.find((m) => m.kind === "promise" && agent.inventory[m.resource] >= m.quantity);
+  if (keepable) return { matterId: keepable.id, reply: "keep" };
+
+  const offer = toMe.find((m) => m.kind === "offer");
+  if (!offer) return null;
+  const role = offer.side === "sell" ? "buyer" : "seller";
+  const total = toShilling(offer.unitPrice * offer.quantity);
+  const able =
+    role === "buyer"
+      ? agent.pounds >= total && carried(agent) + offer.quantity <= RULES.carryLimit
+      : agent.inventory[offer.resource] >= offer.quantity;
+  if (!able) return { matterId: offer.id, reply: "refuse" };
+  const limit = reservationPrice(state, agent, offer.fromId, role, offer.resource);
+  const fair = role === "buyer" ? offer.unitPrice <= limit : offer.unitPrice >= limit;
+  if (fair) return { matterId: offer.id, reply: "accept" };
+  const gap = Math.abs(offer.unitPrice - limit) / Math.max(limit, 0.05);
+  if (offer.round < SOCIAL.maxRounds && gap <= 0.3 && limit > 0) {
+    return { matterId: offer.id, reply: "counter", unitPrice: limit };
+  }
+  return { matterId: offer.id, reply: "refuse" };
 }
 
 function idleOptions(state: TownState, agent: Agent, rng: Rng): Option[] {

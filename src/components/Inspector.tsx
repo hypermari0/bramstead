@@ -88,6 +88,13 @@ function Dossier({ agent }: { agent: Agent }) {
           </blockquote>
         )}
 
+        {agent.intention && (
+          <p className="border-l-2 border-brass pl-3 text-sm">
+            <span className="text-ash">Has set out to: </span>
+            {agent.intention.goal}
+          </p>
+        )}
+
         <Block title="Means">
           <dl className="grid grid-cols-3 gap-4">
             <Figure label="Money" value={formatMoney(agent.pounds)} />
@@ -121,6 +128,19 @@ function Dossier({ agent }: { agent: Agent }) {
         </Block>
 
         <Relationships agent={agent} />
+
+        {(agent.memories ?? []).length > 0 && (
+          <Block title="Remembers">
+            <ul className="space-y-1.5 text-sm">
+              {[...(agent.memories ?? [])].reverse().map((note) => (
+                <li key={`${note.tick}-${note.agentId}-${note.summary}`}>
+                  <span className="text-ash capitalize">{note.kind}, day {note.day}: </span>
+                  {note.summary}
+                </li>
+              ))}
+            </ul>
+          </Block>
+        )}
 
         <Block title="Lately did">
           <Entries items={[...agent.recentActions].reverse()} empty="Nothing yet." strip={agent.name} />

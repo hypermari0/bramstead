@@ -4,6 +4,7 @@ import { composeGazette } from "./gazette";
 import { decideMock } from "./mock";
 import { createRng } from "./rng";
 import { createInitialState } from "./seed";
+import { normalizeSocial } from "./social";
 import type { Conversation, Decider, Decision, GazetteEdition, TownEvent, TownState } from "./types";
 
 const KEEP = { events: 240, conversations: 80, gazettes: 40, thoughts: 6, actions: 8 };
@@ -41,7 +42,8 @@ export function runMockTick(previous: TownState): TickResult {
 function* playTick(
   previous: TownState,
 ): Generator<{ state: TownState; agentId: string }, TickResult, Decision> {
-  const state = structuredClone(previous);
+  const state = normalizeSocial(structuredClone(previous));
+  const conversationsBefore = state.conversations;
   const log = new TickLog(previous.tick + 1);
   const sources = { mock: 0, llm: 0, fallback: 0 };
   let refused = 0;
@@ -60,6 +62,8 @@ function* playTick(
     }
     const before = log.events.length;
     if (!applyDecision(state, agentId, decision, log).action.ok) refused += 1;
+    // Those who act later in the tick hear what was just said, so they can answer it.
+    state.conversations = [...conversationsBefore, ...log.conversations];
     const entry = log.events[before];
     if (entry) {
       agent.recentActions = [...agent.recentActions, { tick: log.tick, text: entry.summary }].slice(-KEEP.actions);
@@ -69,7 +73,7 @@ function* playTick(
   endTick(state, log);
   state.tick = log.tick;
   state.events = [...state.events, ...log.events].slice(-KEEP.events);
-  state.conversations = [...state.conversations, ...log.conversations].slice(-KEEP.conversations);
+  state.conversations = [...conversationsBefore, ...log.conversations].slice(-KEEP.conversations);
 
   let gazette: GazetteEdition | null = null;
   if (isDayEnd(state.tick)) {
