@@ -11,6 +11,21 @@ import { adjustStock, quoteBuy, quoteSell, unitPrice } from "./market";
 import { formatMoney, toShilling } from "./money";
 import { createRng } from "./rng";
 import {
+  applyIntention,
+  coolToward,
+  fadeMemories,
+  forgetMatter,
+  parseAnswer,
+  parseIntention,
+  parseProposal,
+  regardAnchor,
+  remember,
+  SOCIAL,
+  type AnswerInput,
+  type IntentionChange,
+  type ProposalInput,
+} from "./social";
+import {
   LOCATION_IDS,
   RESOURCES,
   TONES,
@@ -19,6 +34,7 @@ import {
   type Conversation,
   type EventType,
   type LocationId,
+  type Matter,
   type Resource,
   type Speech,
   type Tone,
@@ -546,9 +562,39 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
       if (!accepted) {
         const listed = state.market[action.resource].price;
         const insulting = Math.abs(action.unitPrice - listed) > listed * 0.4;
-        changeRegard(other, agent, insulting ? -8 : -2);
         const terms =
           action.side === "buy" ? `offer of ${formatMoney(total)} for` : `price of ${formatMoney(total)} for`;
+        // A fair offer that falls short is not thrown back: it is left open for a day,
+        // so the other may take it, refuse it or name their own price on a later turn.
+        const offer: ProposalInput = {
+          kind: "offer",
+          toAgentId: other.id,
+          side: action.side,
+          resource: action.resource,
+          quantity: action.quantity,
+          unitPrice: action.unitPrice,
+          note: "",
+        };
+        const pending = !insulting && validateProposal(state, agent, offer, false) === null ? offer : null;
+        if (pending) {
+          const id = matterId(log);
+          log.add("deal", `${other.name} would not agree at once to ${agent.name}’s ${terms} ${goods}, but will think it over.`, {
+            ...at,
+            targetId: other.id,
+            data: { ...data, pending: true, matterId: id },
+          });
+          addMatter(state, agent, pending, log, 0, id);
+          return;
+        }
+        changeRegard(other, agent, insulting ? -8 : -2);
+        if (insulting) {
+          remember(other, log.tick, {
+            agentId: agent.id,
+            kind: "offence",
+            summary: `${agent.name} insulted me with a ${terms} ${goods}.`,
+            weight: -6,
+          });
+        }
         log.add("deal", `${other.name} refused ${agent.name}’s ${terms} ${goods}.`, {
           ...at,
           targetId: other.id,
@@ -619,14 +665,31 @@ function speak(
   const about = speech.aboutAgentId ? findAgent(state, speech.aboutAgentId) : undefined;
   const warmth: Record<Tone, number> = { friendly: 10, neutral: 2, hostile: -15 };
 
+  const quoted = speech.message.length > 90 ? `${speech.message.slice(0, 87)}...` : speech.message;
   if (about) {
     // Gossip draws two people together and moves opinion of the third.
     changeRegard(agent, other, 3);
     changeRegard(other, agent, 3);
     changeRegard(other, about, { friendly: 6, neutral: 0, hostile: -9 }[speech.tone]);
+    // What is said of someone behind their back is not soon forgotten.
+    remember(other, log.tick, {
+      agentId: about.id,
+      kind: "rumour",
+      summary: `${agent.name} told me of ${about.name}: “${quoted}”`,
+      weight: { friendly: 4, neutral: 0, hostile: -6 }[speech.tone],
+      fromId: agent.id,
+    });
   } else {
     changeRegard(agent, other, Math.round(warmth[speech.tone] * 0.7));
     changeRegard(other, agent, warmth[speech.tone]);
+    if (speech.tone === "hostile") {
+      remember(other, log.tick, {
+        agentId: agent.id,
+        kind: "offence",
+        summary: `${agent.name} spoke to me harshly: “${quoted}”`,
+        weight: -5,
+      });
+    }
   }
 
   log.conversations.push({
@@ -663,14 +726,44 @@ function speak(
  * person is silently dropped and never affects the main action. It is also
  * dropped when the action is itself a "converse", so nothing is said twice.
  */
+export interface DecisionOutcome {
+  action: Result<Action>;
+  speech: Result<Speech> | null;
+  /** Null when the turn made no proposal, answered nothing, or left its intention alone. */
+  proposal: Result<Matter> | null;
+  answer: Result<string> | null;
+  intention: Result<string> | null;
+}
+
 export function applyDecision(
   state: TownState,
   agentId: string,
+  decision: { action: unknown; speech?: unknown; proposal?: unknown; answer?: unknown; intention?: unknown },
+  log: TickLog,
+): DecisionOutcome {
+  const agent = findAgent(state, agentId);
+  if (!agent) {
+    return { action: fail(`Unknown agent: ${agentId}`), speech: null, proposal: null, answer: null, intention: null };
+  }
+  const main = applyMainAndSpeech(state, agent, decision, log);
+  return {
+    ...main,
+    // The optional fields of a turn cost nothing and never touch the main action.
+    answer: present(decision.answer) ? answerMatter(state, agent, decision.answer, log) : null,
+    proposal: present(decision.proposal) ? proposeMatter(state, agent, decision.proposal, log) : null,
+    intention: present(decision.intention) ? changeIntention(agent, decision.intention, log.tick) : null,
+  };
+}
+
+const present = (value: unknown) => value !== undefined && value !== null && value !== false && value !== "";
+
+function applyMainAndSpeech(
+  state: TownState,
+  agent: Agent,
   decision: { action: unknown; speech?: unknown },
   log: TickLog,
 ): { action: Result<Action>; speech: Result<Speech> | null } {
-  const agent = findAgent(state, agentId);
-  if (!agent) return { action: fail(`Unknown agent: ${agentId}`), speech: null };
+  const agentId = agent.id;
 
   let remark: Speech | null = null;
   let dropped: Result<Speech> | null = null;
@@ -692,6 +785,360 @@ export function applyDecision(
 
   speak(state, agent, remark, log, startedAt);
   return { action, speech: { ok: true, value: remark } };
+}
+
+// ---------------------------------------------------------------------------
+// Open matters: offers and promises that outlast a single turn
+// ---------------------------------------------------------------------------
+
+function matterId(log: TickLog): string {
+  return `m${log.tick}-${log.events.length}`;
+}
+
+function openBetween(state: TownState, fromId: string, toId: string): Matter | null {
+  return (state.matters ?? []).find((m) => m.fromId === fromId && m.toId === toId) ?? null;
+}
+
+function closeMatter(state: TownState, matter: Matter): void {
+  state.matters = (state.matters ?? []).filter((m) => m.id !== matter.id);
+}
+
+/** "4 bars of iron for £8 8s", or "as a gift" when nothing is asked. */
+export function matterTerms(matter: Pick<Matter, "resource" | "quantity" | "unitPrice">): string {
+  const total = toShilling(matter.unitPrice * matter.quantity);
+  return total > 0
+    ? `${describeGoods(matter.resource, matter.quantity)} for ${formatMoney(total)}`
+    : `${describeGoods(matter.resource, matter.quantity)} as a gift`;
+}
+
+/** Checks that `agent` could make this proposal now. Returns the reason it cannot, or null. */
+function validateProposal(state: TownState, agent: Agent, input: ProposalInput, counter: boolean): string | null {
+  if (agent.status === "bankrupt") return "a bankrupt may make no bargains";
+  const other = findAgent(state, input.toAgentId);
+  if (!other || other.id === agent.id) return "there was no such person to propose to";
+  if (other.status === "bankrupt") return `${other.name} is bankrupt and may not trade`;
+  if (input.quantity > RULES.maxTradeQuantity) return "the lot was larger than any one bargain";
+  const listed = state.market[input.resource].price;
+  if (input.unitPrice > listed * 4 + 1) return "the price named was beyond all reason";
+  if (!counter) {
+    if (openBetween(state, agent.id, other.id)) return `they already have a matter open with ${other.name}`;
+    const open = (state.matters ?? []).filter((m) => m.fromId === agent.id).length;
+    if (open >= SOCIAL.maxOpenPerProposer) return "they already have as many matters open as they can mind";
+  }
+  const total = toShilling(input.unitPrice * input.quantity);
+  if (input.kind === "offer") {
+    if (input.side === "sell" && agent.inventory[input.resource] < input.quantity) {
+      return `they had not so much ${input.resource} to offer`;
+    }
+    if (input.side === "buy" && agent.pounds < total) return "they had not the money to back the offer";
+  }
+  return null;
+}
+
+/** Records a new open matter. The caller has validated it. */
+function addMatter(state: TownState, agent: Agent, input: ProposalInput, log: TickLog, round: number, id = matterId(log)): Matter {
+  const matter: Matter = {
+    id,
+    kind: input.kind,
+    fromId: agent.id,
+    toId: input.toAgentId,
+    side: input.side,
+    resource: input.resource,
+    quantity: input.quantity,
+    unitPrice: input.unitPrice,
+    note: input.note,
+    createdTick: log.tick,
+    expiresTick: log.tick + (input.kind === "promise" ? SOCIAL.promiseTicks : SOCIAL.offerTicks),
+    round,
+  };
+  state.matters = [...(state.matters ?? []), matter];
+  if (matter.kind === "promise") {
+    const other = findAgent(state, matter.toId)!;
+    remember(other, log.tick, {
+      agentId: agent.id,
+      kind: "promise",
+      summary: `${agent.name} promised me ${matterTerms(matter)}, within two days.`,
+      weight: 3,
+      matterId: matter.id,
+    });
+  }
+  return matter;
+}
+
+function matterData(matter: Matter, outcome: string, extra: Record<string, string | number | boolean | null> = {}) {
+  return {
+    matterId: matter.id,
+    kind: matter.kind,
+    outcome,
+    side: matter.side,
+    resource: matter.resource,
+    quantity: matter.quantity,
+    total: toShilling(matter.unitPrice * matter.quantity),
+    ...extra,
+  };
+}
+
+/** Handles the optional "proposal" field of a turn: a new offer or promise, sent by word to anyone. */
+function proposeMatter(state: TownState, agent: Agent, raw: unknown, log: TickLog): Result<Matter> {
+  const parsed = parseProposal(raw);
+  if (!parsed.ok) return fail(parsed.reason);
+  const refusal = validateProposal(state, agent, parsed.value, false);
+  if (refusal) return fail(refusal);
+  const id = matterId(log);
+  const other = findAgent(state, parsed.value.toAgentId)!;
+  const terms = matterTerms(parsed.value);
+  const summary =
+    parsed.value.kind === "promise"
+      ? `${agent.name} promised ${other.name} ${terms}, to be handed over within two days.`
+      : parsed.value.side === "sell"
+        ? `${agent.name} offered to sell ${other.name} ${terms}.`
+        : `${agent.name} offered to buy ${terms} from ${other.name}.`;
+  log.add("matter", summary, {
+    agentId: agent.id,
+    targetId: other.id,
+    locationId: agent.locationId,
+    data: { matterId: id, kind: parsed.value.kind, outcome: "opened", side: parsed.value.side, resource: parsed.value.resource, quantity: parsed.value.quantity, total: toShilling(parsed.value.unitPrice * parsed.value.quantity) },
+  });
+  return { ok: true, value: addMatter(state, agent, parsed.value, log, 0, id) };
+}
+
+/**
+ * Moves goods and money for a matter that is being settled. Returns which
+ * party could not do their part, or null when the exchange was made.
+ */
+function settle(state: TownState, matter: Matter): { failed: "proposer" | "recipient"; reason: string } | null {
+  const from = findAgent(state, matter.fromId)!;
+  const to = findAgent(state, matter.toId)!;
+  const [seller, buyer] = matter.side === "sell" ? [from, to] : [to, from];
+  const total = toShilling(matter.unitPrice * matter.quantity);
+  const party = (who: Agent) => (who.id === from.id ? "proposer" : "recipient");
+  for (const who of [from, to]) {
+    if (who.status === "bankrupt") return { failed: party(who), reason: `${who.name} is bankrupt and may not trade` };
+  }
+  if (seller.inventory[matter.resource] < matter.quantity) {
+    return { failed: party(seller), reason: `${seller.name} had not the goods` };
+  }
+  if (buyer.pounds < total) return { failed: party(buyer), reason: `${buyer.name} had not the money` };
+  if (carried(buyer) + matter.quantity > RULES.carryLimit) {
+    return { failed: party(buyer), reason: `${buyer.name} had no room for the goods` };
+  }
+  buyer.pounds = toShilling(buyer.pounds - total);
+  seller.pounds = toShilling(seller.pounds + total);
+  seller.inventory[matter.resource] -= matter.quantity;
+  buyer.inventory[matter.resource] += matter.quantity;
+  return null;
+}
+
+/** The proposer could not make good what they offered or promised. */
+function breakWord(state: TownState, matter: Matter, log: TickLog, why: string): void {
+  const from = findAgent(state, matter.fromId)!;
+  const to = findAgent(state, matter.toId)!;
+  closeMatter(state, matter);
+  const promised = matter.kind === "promise";
+  changeRegard(to, from, promised ? -12 : -8);
+  remember(to, log.tick, {
+    agentId: from.id,
+    kind: "offence",
+    summary: promised
+      ? `${from.name} broke their promise of ${matterTerms(matter)}.`
+      : `${from.name} could not make good their offer of ${matterTerms(matter)}.`,
+    weight: promised ? -12 : -8,
+    matterId: matter.id,
+  });
+  log.add(
+    "matter",
+    promised
+      ? `${from.name} broke their word to ${to.name}: the ${matterTerms(matter)} never came (${why}).`
+      : `${from.name} could not make good their offer to ${to.name} of ${matterTerms(matter)} (${why}).`,
+    { agentId: from.id, targetId: to.id, locationId: from.locationId, data: matterData(matter, "broken", { reason: why }) },
+  );
+}
+
+/** Handles the optional "answer" field of a turn: accept, refuse, counter, keep or withdraw. */
+function answerMatter(state: TownState, agent: Agent, raw: unknown, log: TickLog): Result<string> {
+  const parsed = parseAnswer(raw);
+  if (!parsed.ok) return fail(parsed.reason);
+  const { matterId: id, reply, unitPrice }: AnswerInput = parsed.value;
+  const matter = (state.matters ?? []).find((m) => m.id === id);
+  if (!matter) return fail("no such matter is open");
+  const from = findAgent(state, matter.fromId)!;
+  const to = findAgent(state, matter.toId)!;
+  const mine = matter.fromId === agent.id;
+  const theirs = matter.toId === agent.id;
+  if (!mine && !theirs) return fail("the matter is not theirs to answer");
+  const who = { agentId: agent.id, targetId: mine ? to.id : from.id, locationId: agent.locationId };
+
+  switch (reply) {
+    case "accept": {
+      if (!theirs || matter.kind !== "offer") return fail("only an offer made to them can be accepted");
+      const problem = settle(state, matter);
+      if (problem?.failed === "recipient") return fail(problem.reason);
+      if (problem) {
+        breakWord(state, matter, log, problem.reason);
+        return { ok: true, value: "broken" };
+      }
+      closeMatter(state, matter);
+      changeRegard(from, to, 6);
+      changeRegard(to, from, 6);
+      for (const [self, other] of [[from, to], [to, from]] as const) {
+        remember(self, log.tick, {
+          agentId: other.id,
+          kind: "favour",
+          summary: `${other.id === to.id ? `${to.name} took up my offer` : `I took up ${from.name}’s offer`}: ${matterTerms(matter)}.`,
+          weight: 4,
+          matterId: matter.id,
+        });
+      }
+      const [seller, buyer] = matter.side === "sell" ? [from, to] : [to, from];
+      log.add("deal", `${to.name} took up ${from.name}’s offer, and ${seller.name} let ${buyer.name} have ${matterTerms(matter)}.`, {
+        agentId: from.id,
+        targetId: to.id,
+        locationId: agent.locationId,
+        data: { ...matterData(matter, "accepted"), accepted: true },
+      });
+      return { ok: true, value: "accepted" };
+    }
+
+    case "refuse": {
+      if (!theirs) return fail("only a matter put to them can be refused");
+      closeMatter(state, matter);
+      if (matter.kind === "promise") {
+        forgetMatter(to, matter.id);
+        log.add("matter", `${to.name} released ${from.name} from their promise of ${matterTerms(matter)}.`, {
+          ...who,
+          data: matterData(matter, "released"),
+        });
+        return { ok: true, value: "released" };
+      }
+      changeRegard(from, to, -2);
+      remember(from, log.tick, {
+        agentId: to.id,
+        kind: "offence",
+        summary: `${to.name} turned down my offer of ${matterTerms(matter)}.`,
+        weight: -3,
+        matterId: matter.id,
+      });
+      log.add("matter", `${to.name} refused ${from.name}’s offer of ${matterTerms(matter)}.`, {
+        ...who,
+        data: matterData(matter, "refused"),
+      });
+      return { ok: true, value: "refused" };
+    }
+
+    case "counter": {
+      if (!theirs || matter.kind !== "offer") return fail("only an offer made to them can be countered");
+      if (matter.round >= SOCIAL.maxRounds) return fail("the haggling has gone on long enough: take it or leave it");
+      const counter: ProposalInput = {
+        kind: "offer",
+        toAgentId: from.id,
+        side: matter.side === "sell" ? "buy" : "sell",
+        resource: matter.resource,
+        quantity: matter.quantity,
+        unitPrice: unitPrice!,
+        note: "",
+      };
+      const refusal = validateProposal(state, agent, counter, true);
+      if (refusal) return fail(refusal);
+      closeMatter(state, matter);
+      const next = matterId(log);
+      log.add("matter", `${to.name} answered ${from.name}’s offer with a price of their own: ${matterTerms(counter)}.`, {
+        ...who,
+        data: matterData(matter, "countered", { counterId: next, counterTotal: toShilling(counter.unitPrice * counter.quantity) }),
+      });
+      addMatter(state, agent, counter, log, matter.round + 1, next);
+      return { ok: true, value: "countered" };
+    }
+
+    case "keep": {
+      if (!mine || matter.kind !== "promise") return fail("only their own promise can be kept");
+      const problem = settle(state, matter);
+      if (problem?.failed === "proposer") return fail(problem.reason);
+      if (problem) {
+        // Not the promiser's fault: the matter stays open, and lapses without blame.
+        matter.attempted = true;
+        return fail(problem.reason);
+      }
+      closeMatter(state, matter);
+      changeRegard(to, from, 10);
+      changeRegard(from, to, 3);
+      remember(to, log.tick, {
+        agentId: from.id,
+        kind: "favour",
+        summary: `${from.name} kept their word and let me have ${matterTerms(matter)}.`,
+        weight: 8,
+        matterId: matter.id,
+      });
+      log.add("deal", `${from.name} kept their word to ${to.name}: ${matterTerms(matter)}.`, {
+        agentId: from.id,
+        targetId: to.id,
+        locationId: agent.locationId,
+        data: { ...matterData(matter, "kept"), accepted: true },
+      });
+      return { ok: true, value: "kept" };
+    }
+
+    case "withdraw": {
+      if (!mine) return fail("only their own matter can be withdrawn");
+      if (matter.kind === "promise") {
+        breakWord(state, matter, log, "they went back on it");
+        return { ok: true, value: "broken" };
+      }
+      closeMatter(state, matter);
+      log.add("matter", `${from.name} withdrew their offer to ${to.name} of ${matterTerms(matter)}.`, {
+        ...who,
+        data: matterData(matter, "withdrawn"),
+      });
+      return { ok: true, value: "withdrawn" };
+    }
+  }
+}
+
+/** Closes matters whose time is up: unanswered offers lapse, unkept promises are broken. */
+function expireMatters(state: TownState, log: TickLog): void {
+  for (const matter of [...(state.matters ?? [])]) {
+    if (matter.expiresTick > log.tick) continue;
+    const from = findAgent(state, matter.fromId);
+    const to = findAgent(state, matter.toId);
+    if (!from || !to) {
+      closeMatter(state, matter);
+      continue;
+    }
+    const who = { agentId: from.id, targetId: to.id, locationId: from.locationId };
+    if (matter.kind === "promise") {
+      if (matter.attempted) {
+        closeMatter(state, matter);
+        forgetMatter(to, matter.id);
+        log.add("matter", `${from.name}’s promise to ${to.name} of ${matterTerms(matter)} lapsed, for ${to.name} could not take delivery.`, {
+          ...who,
+          data: matterData(matter, "lapsed"),
+        });
+      } else {
+        breakWord(state, matter, log, "the time ran out");
+      }
+      continue;
+    }
+    closeMatter(state, matter);
+    changeRegard(from, to, -2);
+    remember(from, log.tick, {
+      agentId: to.id,
+      kind: "offence",
+      summary: `${to.name} never answered my offer of ${matterTerms(matter)}.`,
+      weight: -2,
+      matterId: matter.id,
+    });
+    log.add("matter", `${from.name}’s offer to ${to.name} of ${matterTerms(matter)} went unanswered and lapsed.`, {
+      ...who,
+      data: matterData(matter, "expired"),
+    });
+  }
+}
+
+/** Handles the optional "intention" field: the agent's own purpose, set, revised, finished or dropped. */
+function changeIntention(agent: Agent, raw: unknown, tick: number): Result<string> {
+  const change: IntentionChange | null = parseIntention(raw);
+  if (!change) return fail("the intention could not be understood");
+  const { outcome } = applyIntention(agent, change, tick);
+  return outcome === "none" ? fail("they had no intention to finish") : { ok: true, value: outcome };
 }
 
 // ---------------------------------------------------------------------------
@@ -762,6 +1209,7 @@ export function endTick(state: TownState, log: TickLog): void {
     settleHouseholds(state, log);
     shipExports(state, log);
   }
+  expireMatters(state, log);
   reportPriceSwings(state, log);
   reviewBonds(state, log);
   for (const resource of RESOURCES) {
@@ -773,9 +1221,12 @@ export function endTick(state: TownState, log: TickLog): void {
 function settleHouseholds(state: TownState, log: TickLog): void {
   for (const agent of state.agents) {
     agent.energy = Math.min(100, agent.energy + RULES.nightEnergy);
-    // Without fresh dealings, both affection and grievance slowly cool.
+    // Without fresh dealings, affection and grievance slowly cool, but only as
+    // far as what is remembered of that person allows: a broken promise or a
+    // kept one holds regard where it is until the memory of it fades.
+    fadeMemories(agent, log.tick);
     for (const [id, regard] of Object.entries(agent.relationships)) {
-      agent.relationships[id] = regard - Math.sign(regard);
+      agent.relationships[id] = coolToward(regard, regardAnchor(agent, id));
     }
     if (agent.status === "bankrupt") continue;
 
@@ -935,6 +1386,16 @@ export function checkInvariants(state: TownState): string[] {
       if (!ids.has(id) || id === agent.id) problems.push(`${agent.id} knows a stranger: ${id}`);
       if (regard < -100 || regard > 100) problems.push(`${agent.id} regards ${id} at ${regard}`);
     }
+    if ((agent.memories ?? []).length > SOCIAL.memoryLimit) problems.push(`${agent.id} remembers too much`);
+    for (const note of agent.memories ?? []) {
+      if (!ids.has(note.agentId) || note.agentId === agent.id) problems.push(`${agent.id} remembers a stranger: ${note.agentId}`);
+    }
+  }
+  for (const matter of state.matters ?? []) {
+    if (!ids.has(matter.fromId) || !ids.has(matter.toId) || matter.fromId === matter.toId) {
+      problems.push(`matter ${matter.id} is between strangers`);
+    }
+    if (!whole(matter.quantity) || matter.quantity === 0) problems.push(`matter ${matter.id} is for ${matter.quantity}`);
   }
   return problems;
 }

@@ -16,7 +16,7 @@ export const DEFAULT_SEED = 1790;
 
 type AgentSeed = Omit<
   Agent,
-  "status" | "debt" | "energy" | "inventory" | "thoughts" | "recentActions" | "dischargeTick" | "bankruptcies"
+  "status" | "debt" | "energy" | "inventory" | "thoughts" | "recentActions" | "dischargeTick" | "bankruptcies" | "memories" | "intention"
 > & { debt?: number; inventory?: Partial<Inventory>; thought: string };
 
 // Nobody here is given a goal. Each has a trade, a purse, a temper and some
@@ -302,6 +302,7 @@ export function createInitialState(seed: number = DEFAULT_SEED): TownState {
     tick: 0,
     treasury: 600,
     bonds: [],
+    matters: [],
     agents: AGENTS.map(({ thought, debt, inventory, ...rest }) => ({
       ...structuredClone(rest),
       status: "active",
@@ -312,6 +313,8 @@ export function createInitialState(seed: number = DEFAULT_SEED): TownState {
       recentActions: [],
       dischargeTick: null,
       bankruptcies: 0,
+      memories: [],
+      intention: null,
     })),
     market: openingMarket(),
     events: openingEvents(),

@@ -37,12 +37,21 @@ Four ticks make a day, and one tick is played every hour, so a day in Bramstead 
 
 Every evening the agents pay for lodging, coal and beer, and debts grow by 2%. Anyone who owes more than their credit limit is declared bankrupt. *The Bramstead Gazette* is then set from the day's recorded events.
 
+People also carry things from one day to the next, all of it kept by the engine and none of it costing an extra model call:
+
+- **Memories.** Each person keeps up to eight notes about others (an offence, a favour, a promise, a rumour), forgotten after ten days. Regard still cools every night, but only as far as these notes allow, so a broken promise or a kept one is not forgotten overnight.
+- **A purpose.** Each person may set themselves one goal, in their own words, and revise, finish or drop it. Nobody else sets it.
+- **Open matters.** An offer sent by word, or a fair offer made face to face that is not taken at once, stays open for a day; a promise to hand over goods, for two. The other person can accept, refuse or counter on a later turn. Every ending (accepted, countered, refused, lapsed, kept, broken) is recorded as an event and remembered by those involved.
+
+The model sets these through optional fields of its usual reply (`answer`, `proposal`, `intention`), which the engine checks like any action.
+
 | Path | Contents |
 | --- | --- |
 | `src/lib/sim/engine.ts` | Validation, actions, upkeep, bankruptcy, alliances and rivalries |
 | `src/lib/sim/market.ts` | Pricing |
 | `src/lib/sim/mock.ts` | The scripted policy |
 | `src/lib/sim/llm.ts` | Prompts and the model client |
+| `src/lib/sim/social.ts` | Memories, purposes and open matters: the bookkeeping |
 | `src/lib/sim/digest.ts` | The "While you were away" summary of the last 24 ticks, built from stored events and gazettes. No model involved |
 | `src/lib/sim/worker.ts` | Loads the town, plays a tick, saves it |
 | `src/lib/db/` | Reading and saving the town |
@@ -61,6 +70,8 @@ npm run db:setup
 ```
 
 `vercel env pull` replaces `.env.local`, so add your own settings after it. For a Neon project made elsewhere, put its connection string in `DATABASE_URL` and run `npm run db:setup`.
+
+Schema changes after the first are in `db/migrations/002_social_memory.sql`. They only add columns with defaults and replace `commit_tick`, and are safe to run again. `npm run db:setup` applies them, and so does the worker by itself before it first reads the town, so an existing database needs no manual step.
 
 Run `npm run sim:tick`, then start the site. The badge should read "Live".
 

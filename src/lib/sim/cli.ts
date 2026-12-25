@@ -139,7 +139,7 @@ async function dryRun(): Promise<void> {
   check("the mock policy only proposed lawful actions", first.refused === 0, `${first.refused} refused`);
   check("one Gazette was printed each day", first.editions === days, `${first.editions} editions`);
   check("prices moved", RESOURCES.every((r) => new Set(state.market[r].history).size > 1));
-  for (const type of ["move", "produce", "trade", "deal", "loan", "repayment", "talk", "rumour", "rest"]) {
+  for (const type of ["move", "produce", "trade", "deal", "matter", "loan", "repayment", "talk", "rumour", "rest"]) {
     check(`the town saw "${type}"`, (counts.get(type) ?? 0) > 0, `${counts.get(type) ?? 0}`);
   }
 
@@ -149,7 +149,10 @@ async function dryRun(): Promise<void> {
   const attempts: unknown[] = [
     null,
     { type: "grant", pounds: 1000 },
-    { type: "move", to: "exchange" },
+    // Far places are reached leg by leg, so only a place that does not exist, or
+    // the one already reached, is refused.
+    { type: "move", to: "london" },
+    { type: "move", to: "colliery" },
     { type: "buy", resource: "coal", quantity: -5 },
     { type: "sell", resource: "coal", quantity: 9999 },
     { type: "borrow", amount: 50 },

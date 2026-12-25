@@ -9,7 +9,7 @@ import { useTown } from "./TownProvider";
 const FILTERS: { id: string; label: string; types: EventType[] | null }[] = [
   { id: "all", label: "Everything", types: null },
   { id: "talk", label: "Talk and rumour", types: ["talk", "rumour"] },
-  { id: "trade", label: "Trade", types: ["trade", "deal"] },
+  { id: "trade", label: "Trade", types: ["trade", "deal", "matter"] },
   { id: "work", label: "Work", types: ["produce"] },
   { id: "credit", label: "Debt and ruin", types: ["loan", "repayment", "bankruptcy", "discharge"] },
   { id: "bonds", label: "Friends and rivals", types: ["alliance", "rivalry"] },

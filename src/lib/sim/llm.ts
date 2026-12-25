@@ -3,11 +3,12 @@
  * played by Muse Glimmer.
  */
 import { dateLabel, dayOfTick, phaseOfTick } from "./calendar";
-import { carried, findAgent, outputOf, parseSpeech, validateAction } from "./engine";
+import { carried, findAgent, matterTerms, outputOf, parseSpeech, validateAction } from "./engine";
 import { quoteBuy, quoteSell, recentAverage } from "./market";
 import { decideMock } from "./mock";
 import { formatMoney } from "./money";
-import { RESOURCES, type Decider, type Decision, type GazetteEdition, type LocationId, type TownState } from "./types";
+import { mattersFor } from "./social";
+import { RESOURCES, type Agent, type Decider, type Decision, type GazetteEdition, type LocationId, type Traits, type TownState } from "./types";
 import { getLocation, LOCATIONS, RECIPES, routeBetween, RULES } from "./world";
 
 export interface LlmConfig {
@@ -96,7 +97,24 @@ export function extractJson(reply: string): Record<string, unknown> {
   throw new Error("The model reply contained no JSON object");
 }
 
-function systemPrompt(state: TownState, agentId: string): string {
+/** Sociability and temper, put the way a person would recognise them in themselves. */
+export function describeTemperament(traits: Pick<Traits, "sociability" | "temper">): string {
+  const company =
+    traits.sociability >= 0.67
+      ? "You love company: you seek people out, talk freely, and cannot keep news or opinions to yourself."
+      : traits.sociability >= 0.4
+        ? "You are sociable enough when there is a reason to talk, and civil to most."
+        : "You keep to yourself, speak only when you have cause, and say little to people you do not trust.";
+  const temper =
+    traits.temper >= 0.67
+      ? "You are quick to anger: slights stay with you, and you are apt to say so to a person's face."
+      : traits.temper >= 0.4
+        ? "You can be provoked, but you mostly keep your temper and remember a grievance rather than air it."
+        : "You are slow to anger and quick to let a slight pass.";
+  return `${company} ${temper}`;
+}
+
+export function systemPrompt(state: TownState, agentId: string): string {
   const agent = findAgent(state, agentId)!;
   const recipes = RESOURCES.map((resource) => {
     const recipe = RECIPES[resource];
@@ -107,8 +125,9 @@ function systemPrompt(state: TownState, agentId: string): string {
   return `You are ${agent.name}, ${agent.profession.toLowerCase()} in the English town of Bramstead in the 1790s.
 ${agent.bio}
 Character: ${agent.personality.join(", ")}.
+${describeTemperament(agent.traits)}
 
-You have no assigned mission. Live as this person would, and decide for yourself what matters.
+You have no assigned mission. Live as this person would, and decide for yourself what matters: you may set yourself a purpose of your own (see "intention" below). You remember what people have done to you and for you, and you keep, or break, your word.
 
 How the town works:
 - Every evening you pay about ${formatMoney(RULES.lodging)} for lodging, and use 1 coal and 1 beer. Whatever you lack is bought for you at a dearer price. What you cannot pay becomes debt.
@@ -118,23 +137,44 @@ How the town works:
 ${recipes}
 
 Reply with one JSON object and nothing else:
-{"thought": "one or two private sentences in your own voice", "action": { ... }, "speech": { ... }}
-The "speech" field is optional. Leave it out, or set it to null, unless you want to speak (see below).
+{"thought": "one or two private sentences in your own voice", "action": { ... }, "speech": { ... }, "answer": { ... }, "proposal": { ... }, "intention": { ... }}
+Only "thought" and "action" are required. Leave the other fields out, or set them to null, unless you mean them (see below).
 
 The action must be exactly one of:
 {"type":"move","to":"<place id>"}  (any place: you travel one leg per turn along the shortest route, so name where you are bound and keep naming it until you arrive)
 {"type":"produce"}
 {"type":"buy","resource":"<good>","quantity":<whole number>}
 {"type":"sell","resource":"<good>","quantity":<whole number>}
-{"type":"negotiate","withAgentId":"<person id>","side":"buy"|"sell","resource":"<good>","quantity":<whole number>,"unitPrice":<pounds as a decimal>}
+{"type":"negotiate","withAgentId":"<person id>","side":"buy"|"sell","resource":"<good>","quantity":<whole number>,"unitPrice":<pounds as a decimal>}  (face to face; a fair offer they will not take at once stays open for a day as a matter they may answer later)
 {"type":"borrow","amount":<pounds>}
 {"type":"repay","amount":<pounds>}
 {"type":"converse","withAgentId":"<person id>","message":"<what you say aloud>","tone":"friendly"|"neutral"|"hostile","aboutAgentId":"<optional: a person you are gossiping about>"}
 {"type":"rest"}
 
-Speech (optional): alongside your action you may say a short remark to one person who is at your current place when your turn begins, even if you then move away. Add it only when someone is there and you have something in character to say: a greeting, a complaint, a deal pitch, a jibe, or gossip about someone. Speech is not required and most turns need none, so speak when it feels natural, not every turn. It costs no energy and does not replace your action. Use the "converse" action instead only when talking is all you want to do this turn.
-{"withAgentId":"<person id>","message":"<what you say aloud>","tone":"friendly"|"neutral"|"hostile","aboutAgentId":"<optional: a person you are gossiping about>"}
+Speech (optional): alongside your action you may say one remark to a person who is at your current place when your turn begins, even if you then move away. It costs no energy and does not replace your action. Use the "converse" action instead only when talking is all you want to do this turn.
+{"withAgentId":"<person id>","message":"<what you say aloud>","tone":"friendly"|"neutral"|"hostile","aboutAgentId":"<optional: the absent person you are talking about>"}
+How to speak:
+- If someone here has just spoken to you (see "Just said to you"), answer that person first, and answer what they actually said.
+- Every remark must do something: ask for something, answer a question, make or counter an offer, promise, warn or threaten, settle a score, or pass on gossip.
+- Never narrate your own business. Your action already shows it. Do not say where you are going or what you are doing ("Off to the mill", "Just selling my coal", "Busy day at the furnace").
+- Gossip is how the town forms its opinions. Speak of absent neighbours, good or ill, from what you remember of them, and set "aboutAgentId" to that person.
+- Silence is better than small talk. Most turns need no speech.
 Speech to someone who is not there, or about someone unknown, is ignored. Your action is carried out either way.
+
+Answer (optional): reply to one of your open matters (listed under "Open matters"). Costs nothing.
+{"matterId":"<id>","reply":"accept"|"refuse"|"counter"|"keep"|"withdraw","unitPrice":<pounds per unit, only for counter>}
+- "accept", "refuse" or "counter" an offer made to you. A counter names your own price and sends the offer back to them. Goods and money change hands at once on acceptance, wherever you both are.
+- "keep" a promise you made: the goods are handed over now. "refuse" a promise made to you to release the giver.
+- "withdraw" your own offer. Withdrawing a promise breaks your word.
+
+Proposal (optional): send word privately to anyone in town, near or far. Costs nothing.
+{"kind":"offer"|"promise","toAgentId":"<person id>","side":"buy"|"sell","resource":"<good>","quantity":<whole number>,"unitPrice":<pounds per unit>,"note":"<optional few words>"}
+- An offer stays open for one day for them to accept, refuse or counter. You must hold the goods (or the money) now, and still have them when they accept, or you will be thought a cheat.
+- A promise is your word to hand over goods within two days (side is always "sell"; unitPrice 0 makes it a gift). Keep it with an answer of "keep". A broken promise is long remembered.
+
+Intention (optional): a purpose of your own for the coming days, in your own words. Nobody sets it for you.
+{"goal":"<what you mean to bring about>","status":"set"|"done"|"drop"}
+Set one when you have none, restate it in new words when your plans change, mark it "done" when you have achieved it, or "drop" it when you give it up.
 
 Not every place has a direct road or canal to every other; the "Roads and canals" and "Routes from here" lines below show the way. A trip of several legs takes one turn per leg.
 
@@ -151,7 +191,7 @@ function routes(from: LocationId): string {
     .join("; ");
 }
 
-function situation(state: TownState, agentId: string): string {
+export function situation(state: TownState, agentId: string): string {
   const agent = findAgent(state, agentId)!;
   const tick = state.tick + 1;
   const here = getLocation(agent.locationId);
@@ -192,9 +232,19 @@ function situation(state: TownState, agentId: string): string {
   can.push("rest");
 
   const goods = (inventory: Record<string, number>) => RESOURCES.map((r) => `${inventory[r]} ${r}`).join(", ");
+  const turn = (t: number) => `day ${dayOfTick(t)}, ${phaseOfTick(t).toLowerCase()}`;
+  const regardOf = (id: string) => agent.relationships[id] ?? 0;
+  const justSaid = state.conversations
+    .filter((c) => c.listenerId === agent.id && c.tick >= tick - 1 && present.some((o) => o.id === c.speakerId))
+    .slice(-3)
+    .map((c) => `- ${nameOf(c.speakerId)} ("${c.speakerId}"), ${c.tick === tick ? "just now" : "a little while ago"}${c.aboutId ? `, speaking of ${nameOf(c.aboutId)}` : ""}: ${JSON.stringify(c.message)}`);
   const heard = state.conversations
     .filter((c) => c.listenerId === agent.id || c.speakerId === agent.id)
     .slice(-4)
+    .map((c) => `- ${nameOf(c.speakerId)} to ${nameOf(c.listenerId)}: ${JSON.stringify(c.message)}`);
+  const overheard = state.conversations
+    .filter((c) => c.locationId === agent.locationId && c.tick >= tick - 1 && c.listenerId !== agent.id && c.speakerId !== agent.id)
+    .slice(-3)
     .map((c) => `- ${nameOf(c.speakerId)} to ${nameOf(c.listenerId)}: ${JSON.stringify(c.message)}`);
   const news = state.events
     .filter((e) => ["price_swing", "bankruptcy", "town", "alliance", "rivalry"].includes(e.type))
@@ -209,13 +259,30 @@ Market prices per unit in pounds: ${RESOURCES.map((r) => `${r} ${state.market[r]
 People here:
 ${present.map((o) => `- "${o.id}": ${o.name}, ${o.profession.toLowerCase()}${o.status === "bankrupt" ? " (bankrupt)" : ""}. Holds ${goods(o.inventory)}. Your regard for them is ${agent.relationships[o.id] ?? 0} on a scale of -100 to 100.`).join("\n") || "- nobody"}
 
-People elsewhere: ${state.agents.filter((o) => o.locationId !== agent.locationId).map((o) => `"${o.id}" at ${o.locationId}`).join(", ") || "none"}.
+People elsewhere: ${state.agents.filter((o) => o.locationId !== agent.locationId).map((o) => `"${o.id}" at ${o.locationId}${Math.abs(regardOf(o.id)) >= 15 ? ` (your regard ${regardOf(o.id)})` : ""}`).join(", ") || "none"}.
 Places: ${LOCATIONS.map((l) => `"${l.id}" is ${l.name}`).join("; ")}.
 Roads and canals: ${LOCATIONS.map((l) => `${l.shortName} to ${l.links.map((link) => `${getLocation(link.to).shortName} (${link.kind})`).join(", ")}`).join("; ")}.
 Routes from here: ${routes(here.id)}.
 
+${intentionLines(agent, tick)}
+
+Your last thoughts:
+${agent.thoughts.slice(-4).map((t) => `- (${turn(t.tick)}) ${t.text}`).join("\n") || "- none yet"}
+
 What you did lately:
 ${agent.recentActions.slice(-5).map((a) => `- ${a.text}`).join("\n") || "- nothing yet"}
+
+What you remember of people:
+${memoryLines(state, agent)}
+
+Open matters:
+${matterLines(state, agent, tick)}
+
+Just said to you here:
+${justSaid.length > 0 ? `${justSaid.join("\n")}\nIf you speak, answer them directly.` : "- nothing"}
+
+Overheard here:
+${overheard.join("\n") || "- nothing"}
 
 What was said lately:
 ${heard.join("\n") || "- nothing"}
@@ -225,6 +292,52 @@ ${news.join("\n") || "- none"}
 
 Now you can:
 ${can.map((line) => `- ${line}`).join("\n")}`;
+}
+
+function intentionLines(agent: Agent, tick: number): string {
+  const intention = agent.intention;
+  if (!intention) return 'Your purpose: none set. If something matters to you for the coming days, set it with "intention".';
+  const days = dayOfTick(tick) - dayOfTick(intention.setTick);
+  const since = days <= 0 ? "set today" : days === 1 ? "set yesterday" : `set ${days} days ago`;
+  return `Your purpose (${since}, your own choice): ${JSON.stringify(intention.goal)}. Work toward it, restate it, or mark it "done" or "drop" in "intention".`;
+}
+
+function memoryLines(state: TownState, agent: Agent): string {
+  const nameOf = (id: string) => findAgent(state, id)?.name ?? id;
+  const notes = agent.memories ?? [];
+  if (notes.length === 0) return "- nothing of note yet";
+  // A rumour's summary already says who told it.
+  return notes.map((m) => `- day ${m.day}, ${m.kind}, about ${nameOf(m.agentId)} ("${m.agentId}"): ${m.summary}`).join("\n");
+}
+
+function matterLines(state: TownState, agent: Agent, tick: number): string {
+  const nameOf = (id: string) => findAgent(state, id)?.name ?? id;
+  const { toMe, fromMe } = mattersFor(state, agent.id);
+  const left = (expiresTick: number) => {
+    const turns = expiresTick - tick + 1;
+    return turns <= 1 ? "this is the last turn" : `${turns} turns left, this one included`;
+  };
+  const each = (unitPrice: number) => (unitPrice > 0 ? ` (${unitPrice.toFixed(2)} pounds each)` : "");
+  const lines: string[] = [];
+  for (const m of toMe) {
+    if (m.kind === "offer") {
+      const what = m.side === "sell" ? `offers to sell you ${matterTerms(m)}` : `offers to buy ${matterTerms(m)} from you`;
+      const counter = m.round > 0 ? ", in answer to your own offer" : "";
+      lines.push(`- [${m.id}] ${nameOf(m.fromId)} ${what}${each(m.unitPrice)}${counter}${m.note ? `: ${JSON.stringify(m.note)}` : ""}. ${left(m.expiresTick)}. You may accept, refuse or counter.`);
+    } else {
+      lines.push(`- [${m.id}] ${nameOf(m.fromId)} promised you ${matterTerms(m)}${m.note ? `: ${JSON.stringify(m.note)}` : ""}. ${left(m.expiresTick)} for them to keep it.`);
+    }
+  }
+  for (const m of fromMe) {
+    if (m.kind === "offer") {
+      const what = m.side === "sell" ? `to sell ${nameOf(m.toId)} ${matterTerms(m)}` : `to buy ${matterTerms(m)} from ${nameOf(m.toId)}`;
+      lines.push(`- [${m.id}] You offered ${what}. Awaiting their answer; ${left(m.expiresTick)}. You may withdraw it.`);
+    } else {
+      const held = agent.inventory[m.resource];
+      lines.push(`- [${m.id}] You promised ${nameOf(m.toId)} ${matterTerms(m)}. ${left(m.expiresTick)} to keep it (you hold ${held} ${m.resource}). Keep it with an answer of "keep", or be known as one who breaks their word.`);
+    }
+  }
+  return lines.join("\n") || "- none";
 }
 
 export interface LlmDecider {
@@ -263,6 +376,10 @@ export function createLlmDecider(config: LlmConfig): LlmDecider {
           thought: typeof parsed.thought === "string" ? parsed.thought : "",
           action: parsed.action,
           speech: speech.ok ? speech.value : null,
+          // Validated and applied by the engine. Absent fields change nothing.
+          proposal: parsed.proposal ?? null,
+          answer: parsed.answer ?? null,
+          intention: parsed.intention ?? null,
           source: "llm",
         };
       } catch (error) {

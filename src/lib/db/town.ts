@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { buildDigest, DIGEST_TICKS, type Digest } from "../sim/digest";
 import type { TickResult } from "../sim/simulate";
+import { normalizeMatters } from "../sim/social";
 import type { Location, TownState } from "../sim/types";
 import {
   tickPayload,
@@ -71,6 +72,7 @@ export async function loadTown(url: string): Promise<TownSnapshot> {
     tick: Number(world.tick),
     treasury: Number(world.treasury),
     bonds: world.bonds as TownState["bonds"],
+    matters: normalizeMatters(world.matters),
     agents: (agents ?? []).map(toAgent),
     market: toMarket(market ?? []),
     events: (events ?? []).map(toEvent),

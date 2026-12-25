@@ -46,6 +46,63 @@ export interface Thought {
   text: string;
 }
 
+export const MEMORY_KINDS = ["offence", "favour", "promise", "rumour"] as const;
+export type MemoryKind = (typeof MEMORY_KINDS)[number];
+
+/**
+ * A lasting note about another person, kept for several days. Notes hold
+ * regard up (or down) at night, so that old debts of gratitude and old
+ * grievances are not simply forgotten.
+ */
+export interface SocialMemory {
+  tick: number;
+  day: number;
+  /** The person the note is about. */
+  agentId: string;
+  kind: MemoryKind;
+  summary: string;
+  /** How strongly the note holds regard for `agentId` up (positive) or down (negative). */
+  weight: number;
+  /** Who told it, for a rumour heard from someone else. */
+  fromId?: string | null;
+  /** The open matter the note belongs to, so its outcome can replace it. */
+  matterId?: string | null;
+}
+
+/** A goal the agent chose for itself, kept across turns until it is done or dropped. */
+export interface Intention {
+  goal: string;
+  setTick: number;
+  updatedTick: number;
+}
+
+export type MatterKind = "offer" | "promise";
+
+/**
+ * An open matter between two people: an offer awaiting an answer, or a
+ * promise to deliver goods. It stays open for a day or two, and every way it
+ * ends (accepted, countered, refused, kept, expired, broken) is recorded.
+ */
+export interface Matter {
+  id: string;
+  kind: MatterKind;
+  fromId: string;
+  toId: string;
+  /** From the proposer's side: "sell" means `fromId` hands over goods and `toId` pays. */
+  side: "buy" | "sell";
+  resource: Resource;
+  quantity: number;
+  unitPrice: number;
+  note: string;
+  createdTick: number;
+  /** The matter lapses at the end of this tick if it is still open. */
+  expiresTick: number;
+  /** How many counter-offers led here. */
+  round: number;
+  /** Set when a promise was attempted but the recipient could not take delivery. */
+  attempted?: boolean;
+}
+
 export interface Agent {
   id: string;
   name: string;
@@ -69,6 +126,9 @@ export interface Agent {
   /** Tick at which a bankrupt agent may trade again. */
   dischargeTick: number | null;
   bankruptcies: number;
+  /** Lasting notes about other people, newest last. At most RULES.memoryLimit. */
+  memories: SocialMemory[];
+  intention: Intention | null;
 }
 
 export interface MarketPrice {
@@ -103,6 +163,7 @@ export const EVENT_TYPES = [
   "rivalry",
   "bankruptcy",
   "discharge",
+  "matter",
   "town",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
@@ -166,6 +227,8 @@ export interface TownState {
   tick: number;
   treasury: number;
   bonds: Bond[];
+  /** Offers and promises still open. Closed ones live on as events. */
+  matters: Matter[];
   agents: Agent[];
   market: Market;
   /** Newest last. Trimmed in memory; the database keeps everything. */
@@ -220,6 +283,12 @@ export interface Decision {
   action: unknown;
   /** Optional remark made alongside the action. Also re-validated by the engine. */
   speech?: Speech | null;
+  /** Optional new offer or promise. Untrusted until parsed by the engine. */
+  proposal?: unknown;
+  /** Optional answer to an open matter. Untrusted until parsed by the engine. */
+  answer?: unknown;
+  /** Optional change to the agent's own intention. Untrusted until parsed by the engine. */
+  intention?: unknown;
   source: "mock" | "llm" | "fallback";
 }
 
