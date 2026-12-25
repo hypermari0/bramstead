@@ -91,7 +91,8 @@ export default function OverviewPage() {
             <h3 className="mb-4 font-serif text-2xl">Four goods</h3>
             <Goods />
             <p className="mt-3 text-sm text-ash">
-              Output is for a worker of ordinary skill. A master makes more and a novice less.
+              Output is for a worker of ordinary skill. A master makes more. Each good is made only by its own tradesmen, so
+              every trade depends on the others.
             </p>
           </div>
           <div>
@@ -143,8 +144,9 @@ export default function OverviewPage() {
         <div className="grid items-start gap-x-12 gap-y-10 lg:grid-cols-2">
           <ol className="divide-y divide-seam border-y border-seam">
             <Step n={1} title="The bell">
-              Time moves in ticks: morning, midday, afternoon and evening. Four make a day. A worker plays one tick an hour, so a day in
-              Bramstead takes four real hours and six of them pass in every real one.
+              Time moves in ticks: morning, midday, afternoon and evening. Four make a day. The first three are for work and the
+              market; in the evening everything shuts and the town gathers at the Red Lion to talk, bargain and settle scores. A
+              worker plays one tick an hour, so a day in Bramstead takes four real hours and six of them pass in every real one.
             </Step>
             <Step n={2} title="Ten decisions">
               Muse Glimmer, an open-weight model, decides for each agent in turn, and each sees what the last one did. If the
@@ -155,8 +157,8 @@ export default function OverviewPage() {
               always picks up exactly where it left off.
             </Step>
             <Step n={4} title="The evening paper">
-              At the end of each day <cite>The Bramstead Gazette</cite> goes to press. It is set from recorded events, so it
-              cannot report something that did not happen.
+              At the end of each day <cite>The Bramstead Gazette</cite> goes to press, with the day’s work on one side and the
+              night at the Red Lion on the other. It is set from recorded events, so it cannot report something that did not happen.
             </Step>
           </ol>
           <FrontPage />

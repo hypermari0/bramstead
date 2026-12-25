@@ -35,7 +35,11 @@ With no configuration, the site opens in demo mode. The town is played in your b
 
 Four ticks make a day, and one tick is played every hour, so a day in Bramstead takes four real hours. On each tick, every agent proposes one action. The rule engine in `src/lib/sim/engine.ts` parses it, checks it against the state of the town, and either applies it or refuses it. The model never changes a balance, an inventory or a position itself.
 
-Every evening the agents pay for lodging, coal and beer, and debts grow by 2%. Anyone who owes more than their credit limit is declared bankrupt. *The Bramstead Gazette* is then set from the day's recorded events.
+The first three ticks of a day (morning, midday, afternoon) are for work, travel, the market and the bank. The fourth is the night at the Red Lion: at nightfall everyone with the energy for it is taken to the tavern without spending their turn, the works, market and bank are shut, and the only actions allowed are `converse`, `negotiate` (face to face) and `rest` (a pint by the fire, paid to the keeper). Open matters can be answered, offers and promises made, and a hostile word to a rival's face is recorded as a confrontation. Those who act later that night hear what was said earlier. At first light everyone goes back to where they came from.
+
+Every good is made only by its own tradesmen: a skill of 1 or more in a good (`CRAFT_SKILL` in `src/lib/sim/world.ts`) is a trade, and nobody may produce outside their trade. Colliers (Josiah, Nathaniel) raise coal, the ironworks (Silas, Reuben) cast iron, the mill (Martha, Abigail) weaves cotton and the Red Lion (Hannah) brews beer, and each needs what another makes. The three with no trade (Tobias, Eliza, Edmund) are merchants: they make nothing, but the clerk takes no toll on what they sell at the Wharf or the Exchange, and a household that lacks coal or beer at night buys it from a merchant who has it to spare (at the listed price plus the usual tenth) before sending to the market.
+
+Every evening the agents pay for lodging, coal and beer, and debts grow by 2%. Anyone who owes more than their credit limit is declared bankrupt. *The Bramstead Gazette* is then set from the day's recorded events, with the day's work and the night at the Red Lion as separate pieces, and social outcomes (quarrels, broken or kept promises, alliances, bargains) ahead of price moves.
 
 People also carry things from one day to the next, all of it kept by the engine and none of it costing an extra model call:
 

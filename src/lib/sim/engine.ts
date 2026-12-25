@@ -6,7 +6,7 @@
  * state, and applied here. Nothing else in the codebase changes a balance,
  * an inventory or a position.
  */
-import { dayOfTick, isDayEnd, TICKS_PER_DAY } from "./calendar";
+import { dayOfTick, isDayEnd, isFirstLight, isTavernNight, TICKS_PER_DAY } from "./calendar";
 import { adjustStock, quoteBuy, quoteSell, unitPrice } from "./market";
 import { formatMoney, toShilling } from "./money";
 import { createRng } from "./rng";
@@ -41,7 +41,7 @@ import {
   type TownEvent,
   type TownState,
 } from "./types";
-import { getLocation, linkBetween, LOCATIONS, nextStep, RECIPES, RULES } from "./world";
+import { getLocation, isMerchant, linkBetween, LOCATIONS, nextStep, practises, RECIPES, RULES } from "./world";
 
 export const RESOURCE_LABEL: Record<Resource, string> = {
   coal: "coal",
@@ -251,6 +251,10 @@ export function validateAction(state: TownState, agent: Agent, action: Action): 
   if (agent.status === "bankrupt" && !["move", "converse", "rest"].includes(action.type)) {
     return "a bankrupt may not trade until discharged";
   }
+  if (isTavernNight(state.tick + 1)) {
+    const closed = NIGHT_CLOSED[action.type];
+    if (closed) return closed;
+  }
 
   switch (action.type) {
     case "rest":
@@ -270,6 +274,7 @@ export function validateAction(state: TownState, agent: Agent, action: Action): 
     case "produce": {
       const recipe = Object.values(RECIPES).find((r) => r.locationId === agent.locationId);
       if (!recipe) return "nothing is made at this place";
+      if (!practises(agent, recipe.output)) return `${recipe.output} is not their trade, and the masters here will not let them at the work`;
       if (agent.energy < recipe.energy) return "they were too weary to work";
       for (const resource of RESOURCES) {
         const needed = recipe.inputs[resource] ?? 0;
@@ -304,7 +309,7 @@ export function validateAction(state: TownState, agent: Agent, action: Action): 
       if (agent.energy < RULES.tradeEnergy) return "they were too weary to trade";
       if (action.quantity > RULES.maxTradeQuantity) return "the lot was larger than the clerk will take";
       if (agent.inventory[action.resource] < action.quantity) return "they had not the goods to sell";
-      const proceeds = quoteSell(state.market, action.resource, action.quantity, agent.locationId);
+      const proceeds = quoteSell(state.market, action.resource, action.quantity, agent.locationId, isMerchant(agent));
       if (proceeds > state.treasury) return "the town treasury could not pay";
       return null;
     }
@@ -354,6 +359,24 @@ export function validateAction(state: TownState, agent: Agent, action: Action): 
     }
   }
 }
+
+/**
+ * What is shut at night. At the Red Lion people talk, bargain face to face,
+ * settle open matters (through a turn's answer and proposal), have it out with
+ * a rival, or sit by the fire with a pint. Nobody works, travels or goes to
+ * market or bank.
+ */
+const NIGHT_CLOSED: Partial<Record<Action["type"], string>> = {
+  produce: "the works are banked down for the night",
+  buy: "the market closed at the evening bell",
+  sell: "the market closed at the evening bell",
+  borrow: "the bank’s doors are shut for the night",
+  repay: "the bank’s doors are shut for the night",
+  move: "the night is for company, not for travelling",
+};
+
+/** The actions open to everyone at night. */
+export const NIGHT_ACTIONS: readonly Action["type"][] = ["converse", "negotiate", "rest"];
 
 /**
  * Checks that `agent` can address `withAgentId`, optionally about a third
@@ -455,6 +478,10 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
   switch (action.type) {
     case "rest": {
       agent.energy = Math.min(100, agent.energy + RULES.restEnergy);
+      if (isTavernNight(log.tick) && here.id === "tavern") {
+        drinkAtTheFire(state, agent, log);
+        return;
+      }
       log.add("rest", `${agent.name} rested at ${here.name}.`, at);
       return;
     }
@@ -523,7 +550,7 @@ function perform(state: TownState, agent: Agent, action: Action, log: TickLog): 
     }
 
     case "sell": {
-      const proceeds = quoteSell(state.market, action.resource, action.quantity, agent.locationId);
+      const proceeds = quoteSell(state.market, action.resource, action.quantity, agent.locationId, isMerchant(agent));
       agent.pounds = toShilling(agent.pounds + proceeds);
       state.treasury = toShilling(state.treasury - proceeds);
       agent.inventory[action.resource] -= action.quantity;
@@ -666,6 +693,14 @@ function speak(
   const warmth: Record<Tone, number> = { friendly: 10, neutral: 2, hostile: -15 };
 
   const quoted = speech.message.length > 90 ? `${speech.message.slice(0, 87)}...` : speech.message;
+  const night = isTavernNight(log.tick);
+  // An answer to someone who spoke to the speaker earlier in this same tick.
+  const reply = log.conversations.some((c) => c.speakerId === other.id && c.listenerId === agent.id);
+  // Hard words to an open rival's face at night are a confrontation, and remembered as one.
+  const confront =
+    night && !about && speech.tone === "hostile" &&
+    (isRival(state, agent.id, other.id) || (agent.relationships[other.id] ?? 0) <= RULES.rivalryAt / 2);
+  const place = night && locationId === "tavern" ? " at the Red Lion" : "";
   if (about) {
     // Gossip draws two people together and moves opinion of the third.
     changeRegard(agent, other, 3);
@@ -686,8 +721,10 @@ function speak(
       remember(other, log.tick, {
         agentId: agent.id,
         kind: "offence",
-        summary: `${agent.name} spoke to me harshly: “${quoted}”`,
-        weight: -5,
+        summary: confront
+          ? `${agent.name} had it out with me before the whole taproom: “${quoted}”`
+          : `${agent.name} spoke to me harshly: “${quoted}”`,
+        weight: confront ? -7 : -5,
       });
     }
   }
@@ -704,14 +741,45 @@ function speak(
     message: speech.message,
   });
   const summary = about
-    ? `${agent.name} spoke to ${other.name} of ${about.name}: “${speech.message}”`
-    : `${agent.name} said to ${other.name}: “${speech.message}”`;
+    ? `${agent.name} spoke to ${other.name} of ${about.name}${place}: “${speech.message}”`
+    : confront
+      ? `${agent.name} confronted ${other.name}${place}: “${speech.message}”`
+      : `${agent.name} ${reply ? "answered" : "said to"} ${other.name}${place}: “${speech.message}”`;
   log.add(about ? "rumour" : "talk", summary, {
     agentId: agent.id,
     locationId,
     targetId: other.id,
-    data: { tone: speech.tone, aboutId: about?.id ?? null, message: speech.message },
+    data: { tone: speech.tone, aboutId: about?.id ?? null, message: speech.message, night, reply, confront },
   });
+}
+
+function isRival(state: TownState, a: string, b: string): boolean {
+  return state.bonds.some((bond) => bond.kind === "rivalry" && ((bond.a === a && bond.b === b) || (bond.a === b && bond.b === a)));
+}
+
+/** The tavern keeper, if she is behind her bar tonight. */
+function keeperAt(state: TownState): Agent | undefined {
+  return state.agents.find((a) => a.locationId === "tavern" && a.status === "active" && practises(a, "beer"));
+}
+
+/** A night's rest at the Red Lion: a pint by the fire, paid to the keeper when she is there and it can be afforded. */
+function drinkAtTheFire(state: TownState, agent: Agent, log: TickLog): void {
+  const at = { agentId: agent.id, locationId: "tavern" as LocationId };
+  const keeper = keeperAt(state);
+  if (keeper && keeper.id !== agent.id && agent.pounds >= RULES.pint) {
+    agent.pounds = toShilling(agent.pounds - RULES.pint);
+    keeper.pounds = toShilling(keeper.pounds + RULES.pint);
+    changeRegard(agent, keeper, 1);
+    changeRegard(keeper, agent, 1);
+    log.add("rest", `${agent.name} took a pint by the fire at the Red Lion.`, {
+      ...at,
+      targetId: keeper.id,
+      data: { night: true, pint: RULES.pint },
+    });
+    return;
+  }
+  const how = keeper?.id === agent.id ? "sat down at last by the fire of the Red Lion" : "dozed by the fire at the Red Lion";
+  log.add("rest", `${agent.name} ${how}.`, { ...at, data: { night: true } });
 }
 
 /**
@@ -1192,6 +1260,9 @@ export function beginTick(state: TownState, log: TickLog): void {
     );
   }
 
+  if (isFirstLight(log.tick)) walkHome(state, log);
+  if (isTavernNight(log.tick)) gatherAtTheTavern(state, log);
+
   const rng = createRng(state.seed, log.tick, "tidings");
   if (firstOfDay && log.tick > 1 && rng.chance(0.4)) {
     const tiding = rng.pick(TIDINGS);
@@ -1200,6 +1271,48 @@ export function beginTick(state: TownState, log: TickLog): void {
       locationId: tiding.locationId,
       data: { headline: tiding.headline, resource: tiding.resource, change: tiding.change },
     });
+  }
+}
+
+/**
+ * At nightfall everyone who still has the legs for it goes to the Red Lion,
+ * wherever they are, so the turn is spent in company and not on the road.
+ * Those too worn out to stir stay where they are and sleep.
+ */
+function gatherAtTheTavern(state: TownState, log: TickLog): void {
+  for (const agent of state.agents) {
+    if (agent.locationId === "tavern" || agent.energy < RULES.nightOutEnergy) continue;
+    const from = getLocation(agent.locationId);
+    agent.locationId = "tavern";
+    const summary = `${agent.name} went down from ${from.name} to the Red Lion for the evening.`;
+    log.add("move", summary, {
+      agentId: agent.id,
+      locationId: "tavern",
+      data: { from: from.id, to: "tavern", destination: "tavern", link: "road", night: true },
+    });
+    agent.recentActions = [...agent.recentActions, { tick: log.tick, text: summary }].slice(-8);
+  }
+}
+
+/** At first light those who spent the night at the Red Lion go back to where they were working. */
+function walkHome(state: TownState, log: TickLog): void {
+  const went = new Map<string, LocationId>();
+  for (const event of state.events) {
+    if (event.tick !== log.tick - 1 || event.type !== "move" || event.data.night !== true || !event.agentId) continue;
+    const from = event.data.from;
+    if (typeof from === "string" && (LOCATION_IDS as readonly string[]).includes(from)) went.set(event.agentId, from as LocationId);
+  }
+  for (const agent of state.agents) {
+    const home = went.get(agent.id);
+    if (!home || agent.locationId !== "tavern" || home === "tavern") continue;
+    agent.locationId = home;
+    const summary = `${agent.name} went back from the Red Lion to ${getLocation(home).name} at first light.`;
+    log.add("move", summary, {
+      agentId: agent.id,
+      locationId: home,
+      data: { from: "tavern", to: home, destination: home, link: "road", homeward: true },
+    });
+    agent.recentActions = [...agent.recentActions, { tick: log.tick, text: summary }].slice(-8);
   }
 }
 
@@ -1219,6 +1332,7 @@ export function endTick(state: TownState, log: TickLog): void {
 }
 
 function settleHouseholds(state: TownState, log: TickLog): void {
+  const deliveries = new Map<string, { merchant: Agent; resource: Resource; quantity: number; total: number }>();
   for (const agent of state.agents) {
     agent.energy = Math.min(100, agent.energy + RULES.nightEnergy);
     // Without fresh dealings, affection and grievance slowly cool, but only as
@@ -1238,7 +1352,9 @@ function settleHouseholds(state: TownState, log: TickLog): void {
       const need = RULES.hearth[resource] ?? 0;
       const own = Math.min(need, agent.inventory[resource]);
       agent.inventory[resource] -= own;
-      const missing = need - own;
+      let missing = need - own;
+      if (missing === 0) continue;
+      missing -= deliverToDoor(state, agent, resource, missing, deliveries);
       if (missing === 0) continue;
       due += state.market[resource].price * missing * (1 + RULES.householdMarkup);
       adjustStock(state.market, resource, -missing);
@@ -1252,6 +1368,47 @@ function settleHouseholds(state: TownState, log: TickLog): void {
     if (arrears > 0) agent.debt = toShilling(agent.debt + arrears);
     if (agent.debt > agent.creditLimit) declareBankrupt(state, agent, log);
   }
+  for (const { merchant, resource, quantity, total } of deliveries.values()) {
+    log.add("trade", `${merchant.name} brought ${describeGoods(resource, quantity)} to the town’s doors for ${formatMoney(total)}.`, {
+      agentId: merchant.id,
+      locationId: merchant.locationId,
+      data: { side: "sell", resource, quantity, total, delivered: true },
+    });
+  }
+}
+
+/**
+ * The carrying trade. What a household lacks at night is brought to the door
+ * by a merchant who has it to spare, at the listed price and the usual
+ * markup, rather than sent for from the market. The household pays the
+ * merchant, so long as it can pay at once. Returns how many units were brought.
+ */
+function deliverToDoor(
+  state: TownState,
+  agent: Agent,
+  resource: Resource,
+  missing: number,
+  deliveries: Map<string, { merchant: Agent; resource: Resource; quantity: number; total: number }>,
+): number {
+  const unit = toShilling(state.market[resource].price * (1 + RULES.householdMarkup));
+  let brought = 0;
+  while (brought < missing && agent.pounds >= unit) {
+    const spare = (m: Agent) => m.inventory[resource] - (RULES.hearth[resource] ?? 0);
+    const merchant = state.agents
+      .filter((m) => m.id !== agent.id && m.status === "active" && isMerchant(m) && spare(m) > 0)
+      .sort((a, b) => spare(b) - spare(a))[0];
+    if (!merchant) break;
+    merchant.inventory[resource] -= 1;
+    merchant.pounds = toShilling(merchant.pounds + unit);
+    agent.pounds = toShilling(agent.pounds - unit);
+    brought += 1;
+    const key = `${merchant.id}:${resource}`;
+    const entry = deliveries.get(key) ?? { merchant, resource, quantity: 0, total: 0 };
+    entry.quantity += 1;
+    entry.total = toShilling(entry.total + unit);
+    deliveries.set(key, entry);
+  }
+  return brought;
 }
 
 function declareBankrupt(state: TownState, agent: Agent, log: TickLog): void {

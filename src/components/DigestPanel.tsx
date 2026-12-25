@@ -8,6 +8,7 @@ import {
   isNotable,
   notableCount,
   type Digest,
+  type DigestDay,
   type DigestFortune,
   type DigestMoment,
   type DigestPrice,
@@ -209,6 +210,16 @@ function DigestBody({ digest, onPick }: { digest: Digest; onPick: (agentId: stri
         )}
       </Block>
 
+      {digest.days.length > 0 && (
+        <Block title="Day by day">
+          <ol>
+            {digest.days.map((day) => (
+              <DayArc key={day.day} day={day} onPick={onPick} />
+            ))}
+          </ol>
+        </Block>
+      )}
+
       <Block title="What happened">
         {quiet ? (
           <p className="text-ash">A quiet spell. Nothing out of the ordinary was recorded.</p>
@@ -271,6 +282,58 @@ function DigestBody({ digest, onPick }: { digest: Digest; onPick: (agentId: stri
         <Total n={digest.totals.remarks} one="remark" many="remarks" /> overheard.
       </p>
     </div>
+  );
+}
+
+/** One day's arc: the work done by daylight, then what was settled or broke at the Red Lion. */
+function DayArc({ day, onPick }: { day: DigestDay; onPick: (agentId: string) => void }) {
+  const { agents } = useTown();
+  const exchange = day.exchange;
+  const person = (id: string | null, name: string) =>
+    id && agents.has(id) ? (
+      <button type="button" className="text-linen underline-offset-2 hover:underline" onClick={() => onPick(id)}>
+        {name}
+      </button>
+    ) : (
+      <span className="text-linen">{name}</span>
+    );
+
+  return (
+    <li className="border-b border-seam/50 py-2 first:pt-0 last:border-0">
+      <p className="text-xs text-ash">{withoutYear(day.dateLabel)}</p>
+      {day.byDay.length > 0 && (
+        <div className="mt-1">
+          <p className="text-xs text-brass">By day</p>
+          <ul className="list-disc pl-4 text-sm leading-snug">
+            {day.byDay.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {(day.atNight.length > 0 || exchange) && (
+        <div className="mt-1.5">
+          <p className="text-xs text-brass">At the Red Lion</p>
+          <ul className="list-disc pl-4 text-sm leading-snug">
+            {day.atNight.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ul>
+          {exchange && (
+            <figure className="mt-1 border-l-2 border-seam pl-2 text-sm leading-snug">
+              <p>
+                {person(exchange.speakerId, exchange.speaker)}:{" "}
+                <q className={`font-serif ${exchange.hostile ? "text-rust" : ""}`}>{exchange.message}</q>
+              </p>
+              <p>
+                {person(exchange.answererId, exchange.answerer)}:{" "}
+                <q className={`font-serif ${exchange.hostile ? "text-rust" : ""}`}>{exchange.answer}</q>
+              </p>
+            </figure>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 

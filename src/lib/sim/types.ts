@@ -196,6 +196,11 @@ export interface Conversation {
 export interface GazetteArticle {
   heading: string;
   body: string;
+  /**
+   * Which half of the day the piece covers: the working day, or the night at
+   * the Red Lion. Absent in editions printed before the paper was split so.
+   */
+  section?: "day" | "night";
 }
 
 export interface GazettePrice {

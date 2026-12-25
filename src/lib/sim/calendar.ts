@@ -24,6 +24,20 @@ export function isDayEnd(tick: number): boolean {
   return tick > 0 && tick % TICKS_PER_DAY === 0;
 }
 
+/**
+ * The last tick of each day is the night at the Red Lion: the works and the
+ * market are shut, and the town gathers in the taproom. It keeps the name
+ * "Evening" in stored data and on the map's lighting.
+ */
+export function isTavernNight(tick: number): boolean {
+  return isDayEnd(tick);
+}
+
+/** The first tick of a day after the first, when those who spent the night at the tavern go back. */
+export function isFirstLight(tick: number): boolean {
+  return tick > 1 && (tick - 1) % TICKS_PER_DAY === 0;
+}
+
 function ordinal(n: number): string {
   const tens = n % 100;
   if (tens >= 11 && tens <= 13) return `${n}th`;

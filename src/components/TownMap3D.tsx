@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type Ref } from "react";
-import { phaseOfTick } from "@/lib/sim/calendar";
+import { isTavernNight, phaseOfTick } from "@/lib/sim/calendar";
 import { AgentPortrait } from "./AgentPortrait";
 import { TownScene, type Hit } from "./town3d/TownScene";
 import { useTown } from "./TownProvider";
@@ -18,6 +18,8 @@ export default function TownMap3D({ onFailure }: { onFailure: () => void }) {
   const scene = useRef<TownScene | null>(null);
   const { agents, tick } = snapshot.state;
   const phase = phaseOfTick(tick);
+  const night = isTavernNight(tick);
+  const gathered = agents.filter((agent) => agent.locationId === "tavern").length;
 
   // The scene is built once; its callbacks always reach the latest state.
   const latest = useRef({ selectAgent, setPlace, place, onFailure, geography: snapshot.locations });
@@ -57,6 +59,14 @@ export default function TownMap3D({ onFailure }: { onFailure: () => void }) {
     <div className="relative aspect-[4/5] w-full overflow-hidden bg-[#14191e] select-none md:aspect-[1000/640]" data-phase={phase}>
       <div ref={host} className="absolute inset-0" />
       <HoverCard ref={tooltip} hit={hovered} byId={byId} locations={locations} />
+
+      {night && (
+        <p className="pointer-events-none absolute top-3 left-3 rounded-sm border border-seam bg-slate/90 px-2.5 py-1 text-xs text-linen">
+          Night at the Red Lion<span aria-hidden="true"> · </span>
+          <span className="sr-only">, </span>
+          {gathered} of {agents.length} gathered, works and market shut
+        </p>
+      )}
 
       <div className="pointer-events-none absolute inset-x-3 bottom-2 flex items-end justify-between gap-3">
         <ul className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-ash">

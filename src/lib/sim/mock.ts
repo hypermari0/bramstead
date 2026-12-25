@@ -5,12 +5,12 @@
  * takes the most attractive option. It has no plan beyond the next step, and
  * its proposals go through the same engine checks as any others.
  */
-import { phaseOfTick } from "./calendar";
-import { carried, findAgent, outputOf, reservationPrice, skillAt, validateAction } from "./engine";
+import { isTavernNight } from "./calendar";
+import { carried, findAgent, outputOf, reservationPrice, validateAction } from "./engine";
 import { quoteBuy, quoteSell } from "./market";
 import { toShilling } from "./money";
 import { createRng, type Rng } from "./rng";
-import { mattersFor, SOCIAL } from "./social";
+import { mattersFor, SOCIAL, type ProposalInput } from "./social";
 import {
   RESOURCES,
   type Action,
@@ -20,16 +20,22 @@ import {
   type Resource,
   type TownState,
 } from "./types";
-import { getLocation, nextStep, RECIPES, RULES } from "./world";
+import { getLocation, isMerchant, nextStep, practises, RECIPES, RULES } from "./world";
 
 interface Option {
   score: number;
   action: Action;
   thought: string;
+  /** An answer to someone who has just spoken to this person. */
+  owed?: boolean;
 }
 
 const MARKETS: LocationId[] = ["wharf", "exchange"];
 const BATCHES = 3;
+/** Nights of coal and beer a merchant keeps in hand, for themselves and for the households they supply. */
+const MERCHANT_STOCK = 2;
+/** The most a merchant buys at once. */
+const LOT = 6;
 
 function firstName(agent: Agent): string {
   return agent.name.split(" ")[0]!;
@@ -62,30 +68,28 @@ function margin(state: TownState, agent: Agent, resource: Resource): number {
   return income - cost;
 }
 
-/** Dealers have no craft of their own and live by carrying goods to where they are wanted. */
-function isDealer(agent: Agent): boolean {
-  return !RESOURCES.some((resource) => (agent.skills[resource] ?? 0) >= 1);
-}
+/** Merchants have no trade of their own and live by carrying goods to where they are wanted. */
+const isDealer = isMerchant;
 
-/** The trade an agent would follow today, or null for those who live by carrying and dealing. */
+/**
+ * The trade an agent follows, or null for merchants. Nobody may work outside
+ * their own trade, so a tradesman keeps to it even in a lean week: the inputs
+ * are bought and the work goes on, because that is the only work there is.
+ */
 function chooseTrade(state: TownState, agent: Agent): Resource | null {
   let best: Resource | null = null;
-  let bestValue = 0;
-  // An empty purse makes a labourer of anyone.
-  const purse = agent.pounds + RESOURCES.reduce((sum, r) => sum + agent.inventory[r] * state.market[r].price, 0);
-  const poor = purse < 26;
+  let bestValue = -Infinity;
   for (const resource of RESOURCES) {
-    const skill = skillAt(agent, resource);
-    if (skill < 0.7 && !poor) continue;
-    // People keep to the work they know unless another pays plainly better.
-    const value = margin(state, agent, resource) * (skill >= 1 ? 2.2 : 1);
+    if (!practises(agent, resource)) continue;
+    const value = margin(state, agent, resource);
     if (value > bestValue) [best, bestValue] = [resource, value];
   }
-  return isDealer(agent) && !poor && bestValue < 11 ? null : best;
+  return best;
 }
 
 function reserveFor(resource: Resource, trade: Resource | null): number {
-  const hearth = (RULES.hearth[resource] ?? 0) * 2;
+  // Merchants keep coal and beer in hand for the households that will send for them at night.
+  const hearth = (RULES.hearth[resource] ?? 0) * (trade === null ? MERCHANT_STOCK : 2);
   return hearth + (trade ? (RECIPES[trade].inputs[resource] ?? 0) * BATCHES : 0);
 }
 
@@ -106,18 +110,33 @@ export function decideMock(state: TownState, agentId: string): Decision {
   if (!agent) throw new Error(`Unknown agent: ${agentId}`);
   const tick = state.tick + 1;
   const rng = createRng(state.seed, tick, agentId, "mock");
-  const options = agent.status === "bankrupt" ? idleOptions(state, agent, rng) : listOptions(state, agent, rng);
+  const night = isTavernNight(tick);
+  const options =
+    agent.status === "bankrupt"
+      ? idleOptions(state, agent, rng)
+      : night
+        ? nightOptions(state, agent, rng)
+        : listOptions(state, agent, rng);
 
-  const best = options
+  let best = options
     .filter((option) => validateAction(state, agent, option.action) === null)
     .map((option) => ({ ...option, score: option.score * (0.8 + rng.next() * 0.4) }))
     .sort((a, b) => b.score - a.score)[0];
+  // At night an answer owed comes before any other talk: whoever spoke to me is answered first.
+  const owed = night ? options.find((option) => option.owed) : undefined;
+  if (owed && best?.action.type === "converse" && best.action.withAgentId !== (owed.action as { withAgentId: string }).withAgentId) {
+    best = owed;
+  }
 
   const answer = agent.status === "bankrupt" ? null : answerMatters(state, agent);
+  // At night a word is said alongside whatever else is done: an answer to
+  // whoever spoke, or a piece of news about someone.
+  const speech = night && best && best.action.type !== "converse" ? nightRemark(state, agent, rng) : null;
+  const proposal = night && agent.status !== "bankrupt" && !answer ? nightPromise(state, agent) : null;
   if (!best) {
-    return { thought: "I can do no more today.", action: { type: "rest" }, answer, source: "mock" };
+    return { thought: "I can do no more today.", action: { type: "rest" }, answer, proposal, source: "mock" };
   }
-  return { thought: best.thought, action: best.action, answer, source: "mock" };
+  return { thought: best.thought, action: best.action, answer, speech, proposal, source: "mock" };
 }
 
 /**
@@ -175,11 +194,10 @@ function listOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
   const here = getLocation(agent.locationId);
   const trade = chooseTrade(state, agent);
   const { market } = state;
-  const evening = phaseOfTick(state.tick + 1) === "Evening";
   const options: Option[] = [];
 
   options.push({
-    score: agent.energy < 25 ? 1.6 : 0.12 + (100 - agent.energy) / 260 + (evening ? 0.1 : 0),
+    score: agent.energy < 25 ? 1.6 : 0.12 + (100 - agent.energy) / 260,
     action: { type: "rest" },
     thought: rng.pick([
       "My hands have stopped listening to me. I will sit a while.",
@@ -189,12 +207,12 @@ function listOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
   });
 
   // Work
-  if (here.produces) {
+  if (here.produces && practises(agent, here.produces)) {
     const profit = margin(state, agent, here.produces);
     const held = agent.inventory[here.produces];
     if (profit > 0) {
       options.push({
-        score: Math.min(1.5, 0.5 + profit / 14) * (held >= 16 ? 0.35 : 1) * (here.produces === trade ? 1 : 0.6),
+        score: Math.min(1.5, 0.5 + profit / 14) * (held >= 16 ? 0.35 : 1),
         action: { type: "produce" },
         thought: workThought(here.produces, market[here.produces].price / market[here.produces].basePrice, rng),
       });
@@ -210,10 +228,11 @@ function listOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
     const atSource = here.produces === resource;
 
     // A dealer who sells at the works gate, or into a glut, only gives money away.
+    // A merchant would rather sell across a table at the Red Lion, where the price does not slide.
     const patient = isDealer(agent) && agent.pounds >= 8 && (atSource || ratio < 0.95);
 
     if (surplus >= 2 && !patient) {
-      const proceeds = quoteSell(market, resource, surplus, here.id);
+      const proceeds = quoteSell(market, resource, surplus, here.id, isMerchant(agent));
       const eager = agent.pounds < 8 ? 1.5 : 1;
       options.push({
         score: Math.min(1.5, 0.35 + proceeds / 22) * eager * (atSource ? 0.5 : 1) * Math.min(1.2, ratio),
@@ -250,9 +269,10 @@ function listOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
     }
 
     // Dealers buy where a good is made, or anywhere it has fallen below its worth.
-    if (trade === null && ratio < (atSource ? 1.2 : 0.82) && carried(agent) < 8) {
+    // Small lots: a large order moves the price against its buyer, and again against its seller.
+    if (trade === null && ratio < (atSource ? 1.1 : 0.8) && carried(agent) < 8) {
       const budget = agent.pounds * (0.35 + agent.traits.boldness * 0.35);
-      const quantity = largestAffordable(state, resource, 12, budget, here.id);
+      const quantity = largestAffordable(state, resource, LOT, budget, here.id);
       if (quantity >= 3) {
         options.push({
           score: 0.95 + (1 - ratio) * 0.8,
@@ -296,9 +316,10 @@ function listOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
   }
 
   options.push(...bargainOptions(state, agent, trade, rng));
-  options.push(...talkOptions(state, agent, rng).map((o) => ({ ...o, score: o.score + (evening ? 0.25 : 0) })));
+  // By day there is work to do: most talk waits for the Red Lion.
+  options.push(...talkOptions(state, agent, rng).map((o) => ({ ...o, score: o.score - 0.15 })));
 
-  const journey = chooseDestination(state, agent, trade, evening, rng);
+  const journey = chooseDestination(state, agent, trade, rng);
   const step = nextStep(agent.locationId, journey.to);
   if (step) options.push({ score: journey.score, action: { type: "move", to: step }, thought: journey.thought });
 
@@ -341,19 +362,8 @@ function chooseDestination(
   state: TownState,
   agent: Agent,
   trade: Resource | null,
-  evening: boolean,
   rng: Rng,
 ): { to: LocationId; score: number; thought: string } {
-  if (evening && rng.chance(agent.traits.sociability * 0.45)) {
-    return {
-      to: "tavern",
-      score: 0.95,
-      thought: rng.pick([
-        "I will hear more in an hour at the Red Lion than in a week of reading.",
-        "The day is spent. I may as well spend a little of the evening too.",
-      ]),
-    };
-  }
   if (agent.debt > 0 && agent.pounds > 22 + agent.debt * 0.5) {
     return { to: "exchange", score: 0.8, thought: "I have the money now. Best pay the bank before I think of a better use for it." };
   }
@@ -440,11 +450,12 @@ function bargainOptions(state: TownState, agent: Agent, trade: Resource | null, 
       const theyWant = reserveFor(resource, theirTrade) - other.inventory[resource];
       const theyNeedIt = theirTrade !== null && (RECIPES[theirTrade].inputs[resource] ?? 0) > 0;
       if (mySpare > 0 && theyWant > 0 && theyNeedIt) {
-        const unit = toShilling(listed * (0.94 + rng.next() * 0.16));
+        // A merchant asks a fair price and makes it up on the quantity; a tradesman haggles.
+        const unit = toShilling(listed * (isDealer(agent) ? 0.98 + rng.next() * 0.06 : 0.94 + rng.next() * 0.16));
         const quantity = Math.min(mySpare, theyWant, Math.floor(other.pounds / unit));
         if (quantity > 0) {
           options.push({
-            score: 1,
+            score: isDealer(agent) ? 1.2 : 1,
             action: { type: "negotiate", withAgentId: other.id, side: "sell", resource, quantity, unitPrice: unit },
             thought: `${firstName(other)} needs ${resource} more than they are letting on.`,
           });
@@ -460,14 +471,20 @@ function talkOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
   if (present.length === 0) return [];
   const spokeLately = agent.recentActions
     .slice(-2)
-    .some((entry) => entry.text.includes(" said to ") || entry.text.includes(" spoke to "));
+    .some((entry) => [" said to ", " spoke to ", " answered ", " confronted "].some((words) => entry.text.includes(words)));
   const other = rng.pick(present);
   const regard = agent.relationships[other.id] ?? 0;
   const base = 0.4 + agent.traits.sociability * 0.6 - (spokeLately ? 0.35 : 0);
 
   // Strong opinions of an absent neighbour are hard to keep to oneself.
+  // At the Red Lion of a night they will talk of anyone, even someone across the room.
+  const night = isTavernNight(state.tick + 1);
   const absent = state.agents.filter(
-    (third) => third.locationId !== agent.locationId && Math.abs(agent.relationships[third.id] ?? 0) >= 14,
+    (third) =>
+      third.id !== agent.id &&
+      third.id !== other.id &&
+      (night || third.locationId !== agent.locationId) &&
+      Math.abs(agent.relationships[third.id] ?? 0) >= 14,
   );
   if (absent.length > 0 && regard > -20 && rng.chance(agent.locationId === "tavern" ? 0.6 : 0.3)) {
     const about = rng.pick(absent);
@@ -580,5 +597,219 @@ function smallTalk(state: TownState, agent: Agent, other: Agent, warm: boolean, 
       "They cannot keep you from trade for ever. Two days, and you begin again.",
     ]);
   }
+  return rng.pick(lines);
+}
+
+// ---------------------------------------------------------------------------
+// Night at the Red Lion
+// ---------------------------------------------------------------------------
+
+/** Conversations addressed to `agent` earlier in this tick by someone still in the room. */
+function spokenTo(state: TownState, agent: Agent) {
+  const tick = state.tick + 1;
+  const answered = new Set(
+    state.conversations.filter((c) => c.tick === tick && c.speakerId === agent.id).map((c) => c.listenerId),
+  );
+  return state.conversations.filter(
+    (c) =>
+      c.tick === tick &&
+      c.listenerId === agent.id &&
+      !answered.has(c.speakerId) &&
+      findAgent(state, c.speakerId)?.locationId === agent.locationId,
+  );
+}
+
+/** True when the two have an open rivalry, or one thinks very ill of the other. */
+function rivalOf(state: TownState, agent: Agent, other: Agent): boolean {
+  const bonded = state.bonds.some(
+    (b) => b.kind === "rivalry" && ((b.a === agent.id && b.b === other.id) || (b.a === other.id && b.b === agent.id)),
+  );
+  return bonded || (agent.relationships[other.id] ?? 0) <= RULES.rivalryAt * (2 / 3);
+}
+
+/**
+ * The night's choices. Nobody works, travels or goes to market: there is
+ * talk, face-to-face bargaining, a score to settle, or a pint by the fire.
+ * Open matters are answered alongside, and a word is said with most actions.
+ */
+function nightOptions(state: TownState, agent: Agent, rng: Rng): Option[] {
+  const options: Option[] = [];
+  const trade = chooseTrade(state, agent);
+
+  options.push({
+    score: agent.energy < 25 ? 1.5 : 0.35 + (100 - agent.energy) / 220,
+    action: { type: "rest" },
+    thought: rng.pick([
+      "A pint, a fire and nobody asking me for anything. That will do.",
+      "Let them talk. I have earned a seat by the fire.",
+      "The best bargain tonight is the one I do not make.",
+    ]),
+  });
+
+  // Whoever spoke first is answered first, face to face.
+  const waiting = spokenTo(state, agent).at(-1);
+  if (waiting) {
+    const speaker = findAgent(state, waiting.speakerId)!;
+    const line = replyTo(state, agent, speaker, waiting.tone, waiting.aboutId, rng);
+    options.push({
+      score: 1.25 + agent.traits.sociability * 0.2,
+      action: { type: "converse", withAgentId: speaker.id, ...line },
+      thought: `${firstName(speaker)} spoke to me. Silence would be taken as an answer, and the wrong one.`,
+      owed: true,
+    });
+  }
+
+  // An old score is settled in front of witnesses.
+  const present = companions(state, agent);
+  const rival = present.find((other) => rivalOf(state, agent, other));
+  if (rival) {
+    options.push({
+      score: 0.55 + agent.traits.temper * 0.9,
+      action: { type: "converse", withAgentId: rival.id, tone: "hostile", message: confrontation(agent, rival, rng) },
+      thought: `${firstName(rival)} is sitting there as if nothing had happened. Something has.`,
+    });
+  }
+
+  // Business that could not be done by day can be done across a table.
+  options.push(...bargainOptions(state, agent, trade, rng).map((o) => ({ ...o, score: o.score + 0.1 })));
+
+  // And the rest is talk: news, gossip, and the evening's opinions.
+  options.push(...talkOptions(state, agent, rng).map((o) => ({ ...o, score: o.score + 0.2 })));
+  return options;
+}
+
+/** A word said alongside a night's action: an answer owed, or else nothing. Nobody spoken to at the Red Lion is ignored. */
+function nightRemark(state: TownState, agent: Agent, rng: Rng): Decision["speech"] {
+  const waiting = spokenTo(state, agent).at(-1);
+  if (!waiting) return null;
+  const speaker = findAgent(state, waiting.speakerId)!;
+  return { withAgentId: speaker.id, ...replyTo(state, agent, speaker, waiting.tone, waiting.aboutId, rng) };
+}
+
+/**
+ * A tradesman whose friend needs their goods, but who has none to spare
+ * tonight, gives their word to deliver within two days at the going price.
+ */
+function nightPromise(state: TownState, agent: Agent): ProposalInput | null {
+  const trade = chooseTrade(state, agent);
+  if (!trade) return null;
+  const { fromMe } = mattersFor(state, agent.id);
+  if (fromMe.length >= SOCIAL.maxOpenPerProposer) return null;
+  const recipe = RECIPES[trade];
+  const stocked = RESOURCES.every((r) => agent.inventory[r] >= (recipe.inputs[r] ?? 0));
+  const spare = agent.inventory[trade] - reserveFor(trade, trade);
+  if (!stocked || spare >= 3) return null;
+  for (const other of companions(state, agent)) {
+    if (other.status === "bankrupt" || (agent.relationships[other.id] ?? 0) < 15) continue;
+    if (fromMe.some((m) => m.toId === other.id)) continue;
+    const theirTrade = chooseTrade(state, other);
+    if (!theirTrade || (RECIPES[theirTrade].inputs[trade] ?? 0) === 0) continue;
+    const short = reserveFor(trade, theirTrade) - other.inventory[trade];
+    if (short <= 0) continue;
+    const unitPrice = toShilling(state.market[trade].price * 0.95);
+    const quantity = Math.min(short, Math.max(1, Math.floor(other.pounds / Math.max(unitPrice, 0.05))), 4);
+    if (quantity < 1) continue;
+    return {
+      kind: "promise",
+      toAgentId: other.id,
+      side: "sell",
+      resource: trade,
+      quantity,
+      unitPrice,
+      note: "first thing tomorrow, you have my word",
+    };
+  }
+  return null;
+}
+
+function replyTo(
+  state: TownState,
+  agent: Agent,
+  speaker: Agent,
+  tone: "friendly" | "neutral" | "hostile",
+  aboutId: string | null,
+  rng: Rng,
+): { message: string; tone: "friendly" | "neutral" | "hostile" } {
+  const name = firstName(speaker);
+  const about = aboutId ? findAgent(state, aboutId) : undefined;
+  if (about) {
+    // Gossip is answered by whether the listener agrees with it.
+    const regard = agent.relationships[about.id] ?? 0;
+    const praised = tone === "friendly";
+    const agrees = praised ? regard >= -10 : regard <= 10;
+    const them = firstName(about);
+    if (agrees) {
+      return {
+        tone: "friendly",
+        message: praised
+          ? rng.pick([
+              `I will drink to that. ${them} has always dealt fairly with me.`,
+              `You will hear no argument from me about ${them}, ${name}.`,
+            ])
+          : rng.pick([
+              `Is that so? I had wondered about ${them}. I will count my change.`,
+              `You are not the first to tell me so, ${name}. Thank you for it.`,
+              `Then I will keep ${them} at arm’s length until I see otherwise.`,
+            ]),
+      };
+    }
+    return {
+      tone: "neutral",
+      message: praised
+        ? rng.pick([
+            `Fair to you, perhaps. ${them} has never been fair to me.`,
+            `You do not know ${them} as I do, ${name}.`,
+          ])
+        : rng.pick([
+            `You have ${them} wrong, ${name}. I have dealt with them, and you have not.`,
+            `I will not hear that said of ${them} without saying the opposite.`,
+          ]),
+    };
+  }
+  if (tone === "hostile") {
+    return agent.traits.temper > 0.55
+      ? {
+          tone: "hostile",
+          message: rng.pick([
+            `Say that again, ${name}, and say it outside.`,
+            "I have had better manners from a lock-keeper’s dog.",
+            `You will be sorry for that before the week is out, ${name}.`,
+          ]),
+        }
+      : {
+          tone: "neutral",
+          message: rng.pick([
+            `Drink your beer, ${name}. It may improve your temper.`,
+            "I will not quarrel with you tonight. Ask me again sober.",
+          ]),
+        };
+  }
+  if (tone === "friendly") {
+    return {
+      tone: "friendly",
+      message: rng.pick([
+        `Your health, ${name}. The next one is mine.`,
+        `Kindly said. I shall remember it the next time we deal.`,
+        `If the week goes as you say, ${name}, we shall both do well out of it.`,
+      ]),
+    };
+  }
+  return {
+    tone: "neutral",
+    message: rng.pick([
+      `Perhaps, ${name}. Ask me again when the price has made up its mind.`,
+      "That is one way of seeing it. There are others, and most of them are cheaper.",
+    ]),
+  };
+}
+
+function confrontation(agent: Agent, rival: Agent, rng: Rng): string {
+  const name = firstName(rival);
+  const lines = [
+    `Everyone in this room knows what you did, ${name}. I am only the first to say it to your face.`,
+    `Sit somewhere else, ${name}. This is an honest table.`,
+    `You have spoken against me all week, ${name}. Speak now, where I can answer.`,
+  ];
+  if (rival.debt > rival.creditLimit * 0.5) lines.push(`Buy your own beer, ${name}, if the bank will let you.`);
   return rng.pick(lines);
 }

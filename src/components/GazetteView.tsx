@@ -66,6 +66,11 @@ function Edition({ edition }: { edition: GazetteEdition }) {
         <div className="gap-8 font-serif leading-relaxed sm:columns-2">
           {edition.articles.map((article) => (
             <section key={article.heading} className="mb-6 break-inside-avoid">
+              {article.section && (
+                <p className="text-xs tracking-widest text-faded uppercase">
+                  {article.section === "day" ? "By day" : "By night"}
+                </p>
+              )}
               <h2 className="text-xl leading-snug font-semibold">{article.heading}</h2>
               <p className="mt-1.5">{article.body}</p>
             </section>
