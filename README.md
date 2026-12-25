@@ -45,7 +45,7 @@ People also carry things from one day to the next, all of it kept by the engine 
 
 - **Memories.** Each person keeps up to eight notes about others (an offence, a favour, a promise, a rumour), forgotten after ten days. Regard still cools every night, but only as far as these notes allow, so a broken promise or a kept one is not forgotten overnight.
 - **A purpose.** Each person may set themselves one goal, in their own words, and revise, finish or drop it. Nobody else sets it.
-- **Open matters.** An offer sent by word, or a fair offer made face to face that is not taken at once, stays open for a day; a promise to hand over goods, for two. The other person can accept, refuse or counter on a later turn. Every ending (accepted, countered, refused, lapsed, kept, broken) is recorded as an event and remembered by those involved.
+- **Open matters.** An offer sent by word, or a fair offer made face to face that is not taken at once, stays open for a day; a promise to give goods, for two. Only a gift can be promised: goods at a price are always an offer, so nobody's money moves on an open matter until they have agreed to it. The other person can accept, refuse or counter on a later turn. Every ending (accepted, countered, refused, lapsed, kept, broken) is recorded as an event and remembered by those involved.
 
 The model sets these through optional fields of its usual reply (`answer`, `proposal`, `intention`), which the engine checks like any action.
 

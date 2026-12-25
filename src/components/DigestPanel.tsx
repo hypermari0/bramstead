@@ -189,9 +189,11 @@ function Drawer({
   );
 }
 
-function DigestBody({ digest, onPick }: { digest: Digest; onPick: (agentId: string) => void }) {
+export function DigestBody({ digest, onPick }: { digest: Digest; onPick: (agentId: string) => void }) {
   const { agents } = useTown();
   const quiet = digest.moments.length === 0 && digest.quotes.length === 0;
+  // A digest cached before a deploy can lack fields added since.
+  const days = digest.days ?? [];
 
   return (
     <div className="grid gap-y-6">
@@ -210,10 +212,10 @@ function DigestBody({ digest, onPick }: { digest: Digest; onPick: (agentId: stri
         )}
       </Block>
 
-      {digest.days.length > 0 && (
+      {days.length > 0 && (
         <Block title="Day by day">
           <ol>
-            {digest.days.map((day) => (
+            {days.map((day) => (
               <DayArc key={day.day} day={day} onPick={onPick} />
             ))}
           </ol>

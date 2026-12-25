@@ -335,9 +335,49 @@ describe("open matters", () => {
     assert.ok(regardAnchor(josiah, nathaniel.id) > 0);
   });
 
+  test("a promise with a price takes no money until the other accepts", () => {
+    const { state, eliza } = town();
+    const martha = findAgent(state, "martha-pellbrook")!;
+    state.market.coal.price = 1.1;
+    eliza.inventory.coal = 10;
+    martha.inventory.coal = 0;
+    eliza.pounds = 20;
+    martha.pounds = 100;
+    martha.relationships = {};
+    martha.memories = [];
+
+    turn(state, eliza.id, { proposal: { kind: "promise", toAgentId: martha.id, side: "sell", resource: "coal", quantity: 10, unitPrice: 5 } }, 1);
+    const matter = state.matters[0]!;
+    assert.equal(matter.kind, "offer", "it waits on her answer");
+    assert.deepEqual(martha.memories, [], "and is no favour to remember");
+
+    for (const reply of ["keep", "accept"]) {
+      assert.equal(turn(state, eliza.id, { answer: { matterId: matter.id, reply } }, 2).outcome.answer?.ok, false, `${reply} is not Eliza's to say`);
+    }
+    assert.equal(martha.pounds, 100);
+    assert.equal(eliza.pounds, 20);
+    assert.equal(eliza.inventory.coal, 10);
+    assert.equal(martha.relationships[eliza.id] ?? 0, 0);
+
+    // Even a priced promise that reached the state some other way cannot be collected on.
+    matter.kind = "promise";
+    assert.ok(checkInvariants(state).some((problem) => /promise with a price/.test(problem)));
+    assert.equal(turn(state, eliza.id, { answer: { matterId: matter.id, reply: "keep" } }, 2).outcome.answer?.ok, false);
+    assert.equal(martha.pounds, 100);
+    assert.equal(martha.relationships[eliza.id] ?? 0, 0);
+
+    // One saved by an older version is read back as an offer, which Martha may take if she likes.
+    normalizeSocial(state);
+    assert.equal(state.matters[0]!.kind, "offer");
+    assert.ok(turn(state, martha.id, { answer: { matterId: matter.id, reply: "accept" } }, 3).outcome.answer?.ok);
+    assert.equal(martha.pounds, 50);
+    assert.equal(eliza.pounds, 70);
+    assert.equal(martha.inventory.coal, 10);
+  });
+
   test("an unkept promise is broken when its time runs out, and so is one withdrawn", () => {
     const { state, nathaniel, josiah } = town();
-    turn(state, nathaniel.id, { proposal: { kind: "promise", toAgentId: josiah.id, resource: "coal", quantity: 3, unitPrice: 1 } }, 1);
+    turn(state, nathaniel.id, { proposal: { kind: "promise", toAgentId: josiah.id, resource: "coal", quantity: 3, unitPrice: 0 } }, 1);
     const promise = state.matters[0]!;
     const log = new TickLog(promise.expiresTick);
     endTick(state, log);
@@ -444,6 +484,7 @@ describe("prompts", () => {
     assert.match(prompt, /set "aboutAgentId" to that person/);
     assert.match(prompt, /"matterId":"<id>","reply":"accept"\|"refuse"\|"counter"\|"keep"\|"withdraw"/);
     assert.match(prompt, /"kind":"offer"\|"promise"/);
+    assert.match(prompt, /a promise with a price is treated as an offer, and nobody pays until they accept/);
     assert.match(prompt, /"goal":"<what you mean to bring about>","status":"set"\|"done"\|"drop"/);
   });
 

@@ -688,7 +688,8 @@ function nightRemark(state: TownState, agent: Agent, rng: Rng): Decision["speech
 
 /**
  * A tradesman whose friend needs their goods, but who has none to spare
- * tonight, gives their word to deliver within two days at the going price.
+ * tonight, gives their word to send one within two days as a gift. Anything to
+ * be paid for is bargained over instead, since the friend must agree to a price.
  */
 function nightPromise(state: TownState, agent: Agent): ProposalInput | null {
   const trade = chooseTrade(state, agent);
@@ -706,16 +707,13 @@ function nightPromise(state: TownState, agent: Agent): ProposalInput | null {
     if (!theirTrade || (RECIPES[theirTrade].inputs[trade] ?? 0) === 0) continue;
     const short = reserveFor(trade, theirTrade) - other.inventory[trade];
     if (short <= 0) continue;
-    const unitPrice = toShilling(state.market[trade].price * 0.95);
-    const quantity = Math.min(short, Math.max(1, Math.floor(other.pounds / Math.max(unitPrice, 0.05))), 4);
-    if (quantity < 1) continue;
     return {
       kind: "promise",
       toAgentId: other.id,
       side: "sell",
       resource: trade,
-      quantity,
-      unitPrice,
+      quantity: 1,
+      unitPrice: 0,
       note: "first thing tomorrow, you have my word",
     };
   }

@@ -80,7 +80,7 @@ export type MatterKind = "offer" | "promise";
 
 /**
  * An open matter between two people: an offer awaiting an answer, or a
- * promise to deliver goods. It stays open for a day or two, and every way it
+ * promise to give goods freely. It stays open for a day or two, and every way it
  * ends (accepted, countered, refused, kept, expired, broken) is recorded.
  */
 export interface Matter {
@@ -92,6 +92,7 @@ export interface Matter {
   side: "buy" | "sell";
   resource: Resource;
   quantity: number;
+  /** Always nought for a promise: only an accepted offer may cost anyone money. */
   unitPrice: number;
   note: string;
   createdTick: number;

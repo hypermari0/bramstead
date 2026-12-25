@@ -29,7 +29,8 @@ export const TOWN_TAG = "town";
 // The free database sleeps when idle and has a monthly allowance of waking
 // hours. The worker clears this cache after every tick, so visitors never wake
 // it. The time limit only matters if that call does not get through.
-const cachedTown = unstable_cache(() => loadTown(process.env.DATABASE_URL!), ["town"], {
+// The cache outlives a deploy: change the second key whenever the snapshot's shape does.
+const cachedTown = unstable_cache(() => loadTown(process.env.DATABASE_URL!), ["town", "digest-days"], {
   tags: [TOWN_TAG],
   revalidate: 900,
 });

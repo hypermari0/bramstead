@@ -13,6 +13,7 @@ import {
   type Agent,
   type Intention,
   type Matter,
+  type MatterKind,
   type MemoryKind,
   type Resource,
   type SocialMemory,
@@ -100,8 +101,22 @@ export function normalizeIntention(value: unknown): Intention | null {
 
 export function normalizeMatters(value: unknown): Matter[] {
   return Array.isArray(value)
-    ? value.filter(isMatter).map((m) => ({ ...m, note: typeof m.note === "string" ? m.note : "", round: Number(m.round) || 0 }))
+    ? value.filter(isMatter).map((m) => ({
+        ...m,
+        kind: termsKind(m.kind, m.unitPrice),
+        note: typeof m.note === "string" ? m.note : "",
+        round: Number(m.round) || 0,
+      }))
     : [];
+}
+
+/**
+ * Only a gift can be promised, because keeping a promise asks nothing of the
+ * one who receives it. Goods named at a price are an offer, whatever they were
+ * called, and no money moves until the other person accepts.
+ */
+function termsKind(kind: MatterKind, unitPrice: number): MatterKind {
+  return kind === "promise" && unitPrice > 0 ? "offer" : kind;
 }
 
 /**
@@ -282,8 +297,9 @@ export type Parsed<T> = { ok: true; value: T } | { ok: false; reason: string };
 
 /**
  * Reads the optional "proposal" field of a turn. A promise is always to hand
- * over goods (side "sell"), and may be free (unitPrice 0). An offer needs a
- * price above nought.
+ * over goods (side "sell") as a gift (unitPrice 0). One that names a price is
+ * read as an offer to sell, which the other must accept before they pay. An
+ * offer needs a price above nought.
  */
 export function parseProposal(raw: unknown): Parsed<ProposalInput> {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { ok: false, reason: "no proposal was made" };
@@ -306,7 +322,7 @@ export function parseProposal(raw: unknown): Parsed<ProposalInput> {
   }
   const unitPrice = Math.round(price * 20) / 20;
   if (kind === "offer" && unitPrice <= 0) return { ok: false, reason: "an offer must name a price" };
-  return { ok: true, value: { kind, toAgentId, side, resource, quantity, unitPrice, note: clean(input.note, SOCIAL.noteLength) } };
+  return { ok: true, value: { kind: termsKind(kind, unitPrice), toAgentId, side, resource, quantity, unitPrice, note: clean(input.note, SOCIAL.noteLength) } };
 }
 
 export const REPLIES = ["accept", "refuse", "counter", "keep", "withdraw"] as const;

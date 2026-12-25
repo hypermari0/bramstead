@@ -204,7 +204,7 @@ Answer (optional): reply to one of your open matters (listed under "Open matters
 Proposal (optional): send word privately to anyone in town, near or far. Costs nothing.
 {"kind":"offer"|"promise","toAgentId":"<person id>","side":"buy"|"sell","resource":"<good>","quantity":<whole number>,"unitPrice":<pounds per unit>,"note":"<optional few words>"}
 - An offer stays open for one day for them to accept, refuse or counter. You must hold the goods (or the money) now, and still have them when they accept, or you will be thought a cheat.
-- A promise is your word to hand over goods within two days (side is always "sell"; unitPrice 0 makes it a gift). Keep it with an answer of "keep". A broken promise is long remembered.
+- A promise is your word to give goods as a gift within two days, whether or not you hold them yet (side is always "sell", unitPrice always 0). If you want paying, make an offer: a promise with a price is treated as an offer, and nobody pays until they accept. Keep a promise with an answer of "keep". A broken promise is long remembered.
 
 Intention (optional): a purpose of your own for the coming days, in your own words. Nobody sets it for you.
 {"goal":"<what you mean to bring about>","status":"set"|"done"|"drop"}

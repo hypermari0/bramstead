@@ -1119,6 +1119,8 @@ function answerMatter(state: TownState, agent: Agent, raw: unknown, log: TickLog
 
     case "keep": {
       if (!mine || matter.kind !== "promise") return fail("only their own promise can be kept");
+      // Whoever is promised goods never agreed to a price, so none may be taken from them.
+      if (matter.unitPrice > 0) return fail("a price must be accepted by the one who is to pay it");
       const problem = settle(state, matter);
       if (problem?.failed === "proposer") return fail(problem.reason);
       if (problem) {
@@ -1553,6 +1555,7 @@ export function checkInvariants(state: TownState): string[] {
       problems.push(`matter ${matter.id} is between strangers`);
     }
     if (!whole(matter.quantity) || matter.quantity === 0) problems.push(`matter ${matter.id} is for ${matter.quantity}`);
+    if (matter.kind === "promise" && matter.unitPrice !== 0) problems.push(`matter ${matter.id} is a promise with a price`);
   }
   return problems;
 }
