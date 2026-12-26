@@ -569,6 +569,7 @@ function insult(agent: Agent, other: Agent, rng: Rng): string {
 }
 
 function smallTalk(state: TownState, agent: Agent, other: Agent, warm: boolean, rng: Rng): string {
+  if (isTavernNight(state.tick + 1) && other.status !== "bankrupt") return taproomTalk(agent, other, warm, rng);
   const byRatio = [...RESOURCES].sort(
     (a, b) =>
       state.market[b].price / state.market[b].basePrice - state.market[a].price / state.market[a].basePrice,
@@ -603,6 +604,19 @@ function smallTalk(state: TownState, agent: Agent, other: Agent, warm: boolean, 
 // ---------------------------------------------------------------------------
 // Night at the Red Lion
 // ---------------------------------------------------------------------------
+
+/** Talk of anything but trade, for when there is no news of anyone to pass on. */
+function taproomTalk(agent: Agent, other: Agent, warm: boolean, rng: Rng): string {
+  const lines = [
+    "They say the French have turned everything upside down. I should like to see them try it with our parish clerk.",
+    "The parson looked straight at my pew on Sunday. I have done nothing. This year.",
+    "They will fence in the common next, and call it an improvement.",
+    `Do you ever think what becomes of us, ${firstName(other)}, when the engines can do it all?`,
+  ];
+  if (warm) lines.push(`You look tired, ${firstName(other)}. Sit down before you fall down.`, "Keep your chin up. The water always goes down in the end.");
+  if (agent.debt > 25) lines.push("The bank sends its compliments every morning. I should prefer that it did not.");
+  return rng.pick(lines);
+}
 
 /** Conversations addressed to `agent` earlier in this tick by someone still in the room. */
 function spokenTo(state: TownState, agent: Agent) {
