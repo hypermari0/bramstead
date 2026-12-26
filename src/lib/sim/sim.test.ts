@@ -225,8 +225,6 @@ describe("speech alongside an action", () => {
       speechFor(elsewhere.id),
       speechFor("nobody-at-all"),
       speechFor(nathaniel.id),
-      speechFor(josiah.id, { aboutAgentId: "nobody-at-all" }),
-      speechFor(josiah.id, { aboutAgentId: josiah.id }),
       speechFor(josiah.id, { message: "   " }),
       { withAgentId: josiah.id },
       "hello",

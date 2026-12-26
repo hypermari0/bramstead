@@ -143,6 +143,11 @@ function asMoney(value: unknown): number | null {
   return amount > 0 && amount < 1_000_000 ? amount : null;
 }
 
+/** The tone of a remark, however it was capitalised. Anything unknown is neutral. */
+function asTone(value: unknown): Tone {
+  return oneOf(TONES, typeof value === "string" ? value.trim().toLowerCase() : value) ?? "neutral";
+}
+
 function oneOf<T extends string>(options: readonly T[], value: unknown): T | null {
   return options.find((option) => option === value) ?? null;
 }
@@ -203,7 +208,7 @@ export function parseAction(raw: unknown): Result<Action> {
 
     case "converse": {
       const message = cleanText(input.message, RULES.messageLength);
-      const tone = oneOf(TONES, input.tone) ?? "neutral";
+      const tone = asTone(input.tone);
       if (typeof input.withAgentId !== "string") return fail("no one was named to speak with");
       if (!message) return fail("nothing was said");
       const about = typeof input.aboutAgentId === "string" ? input.aboutAgentId : undefined;
@@ -236,10 +241,36 @@ export function parseSpeech(raw: unknown): Result<Speech> {
     value: {
       withAgentId: input.withAgentId,
       message,
-      tone: oneOf(TONES, input.tone) ?? "neutral",
+      tone: asTone(input.tone),
       aboutAgentId: typeof input.aboutAgentId === "string" && input.aboutAgentId ? input.aboutAgentId : null,
     },
   };
+}
+
+/**
+ * Finds the one person meant by an id or a name: "silas-crowther", "Silas
+ * Crowther", "Silas" or "Mr Crowther". Null when nobody, or more than one, fits.
+ */
+export function resolvePerson(state: TownState, value: string): string | null {
+  const words = (text: string) => ` ${text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim()} `;
+  const wanted = words(value);
+  const only = (matches: Agent[]) => (matches.length === 1 ? matches[0]!.id : null);
+  const full = state.agents.filter((a) => wanted.includes(words(a.id)) || wanted.includes(words(a.name)));
+  if (full.length > 0) return only(full);
+  const part = wanted.replace(/^ (mr|mrs|miss|ms|master|mistress) /, " ");
+  return part.trim() ? only(state.agents.filter((a) => words(a.name).includes(part))) : null;
+}
+
+/**
+ * Turns the names in a remark into ids. Someone unknown, the speaker or the
+ * listener cannot be gossiped about: the words are still said, but as plain
+ * talk between the two, so that a slip in an optional field costs nothing.
+ */
+function addressed<T extends { withAgentId: string; aboutAgentId?: string | null }>(state: TownState, agent: Agent, remark: T): T {
+  const withAgentId = resolvePerson(state, remark.withAgentId) ?? remark.withAgentId;
+  const named = remark.aboutAgentId ? resolvePerson(state, remark.aboutAgentId) : null;
+  const aboutAgentId = named === agent.id || named === withAgentId ? null : named;
+  return { ...remark, withAgentId, aboutAgentId: aboutAgentId ?? undefined };
 }
 
 // ---------------------------------------------------------------------------
@@ -456,6 +487,7 @@ export function applyAction(
   if (!agent) return fail(`Unknown agent: ${agentId}`);
 
   const parsed = parseAction(raw);
+  if (parsed.ok && parsed.value.type === "converse") parsed.value = addressed(state, agent, parsed.value);
   const reason = parsed.ok ? validateAction(state, agent, parsed.value) : parsed.reason;
   if (!parsed.ok || reason !== null) {
     const why = reason ?? "the intention could not be understood";
@@ -696,10 +728,13 @@ function speak(
   const night = isTavernNight(log.tick);
   // An answer to someone who spoke to the speaker earlier in this same tick.
   const reply = log.conversations.some((c) => c.speakerId === other.id && c.listenerId === agent.id);
-  // Hard words to an open rival's face at night are a confrontation, and remembered as one.
+  // Hard words at night to the face of a rival, or of someone who has given offence, are a
+  // confrontation, and remembered as one. An offence given this same night does not count,
+  // or every sharp answer to a confrontation would be another.
+  const wronged = (agent.memories ?? []).some((m) => m.agentId === other.id && m.kind === "offence" && m.tick < log.tick);
   const confront =
     night && !about && speech.tone === "hostile" &&
-    (isRival(state, agent.id, other.id) || (agent.relationships[other.id] ?? 0) <= RULES.rivalryAt / 2);
+    (wronged || isRival(state, agent.id, other.id) || (agent.relationships[other.id] ?? 0) <= RULES.rivalryAt / 2);
   const place = night && locationId === "tavern" ? " at the Red Lion" : "";
   if (about) {
     // Gossip draws two people together and moves opinion of the third.
@@ -790,9 +825,8 @@ function drinkAtTheFire(state: TownState, agent: Agent, log: TickLog): void {
  * the action is a move. It is delivered after the action, so the action's own
  * event stays first in the log. Alongside an action, speech costs no energy.
  *
- * A remark that is malformed, names no one present, or speaks of an unknown
- * person is silently dropped and never affects the main action. It is also
- * dropped when the action is itself a "converse", so nothing is said twice.
+ * A remark that is malformed or names no one present is silently dropped and
+ * never affects the main action. It is also dropped when the action is itself a "converse", so nothing is said twice.
  */
 export interface DecisionOutcome {
   action: Result<Action>;
@@ -837,6 +871,7 @@ function applyMainAndSpeech(
   let dropped: Result<Speech> | null = null;
   if (decision.speech !== undefined && decision.speech !== null) {
     const parsed = parseSpeech(decision.speech);
+    if (parsed.ok) parsed.value = addressed(state, agent, parsed.value);
     const main = parseAction(decision.action);
     const refusal = !parsed.ok
       ? parsed.reason
