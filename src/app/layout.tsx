@@ -3,6 +3,7 @@ import { Baskervville, IBM_Plex_Mono, Libre_Franklin } from "next/font/google";
 import type { ReactNode } from "react";
 import { SiteNav } from "@/components/SiteNav";
 import { TownProvider } from "@/components/TownProvider";
+import { VisitBeacon } from "@/components/VisitBeacon";
 import { getInitialTown } from "@/lib/town-source";
 import "./globals.css";
 
@@ -27,6 +28,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
   return (
     <html lang="en-GB" className={`${serif.variable} ${sans.variable} ${mono.variable}`}>
       <body>
+        <VisitBeacon />
         <TownProvider initial={initial}>
           <SiteNav />
           {children}

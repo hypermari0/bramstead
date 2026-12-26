@@ -20,6 +20,7 @@ With no configuration, the site opens in demo mode. The town is played in your b
 | `/` | The overview: what Bramstead is and how it works |
 | `/live` | The live town: a digest of the last 24 hours, then the map, activity, prices and people |
 | `/gazette` | Every edition of *The Bramstead Gazette* still in the town's memory |
+| `/stats` | Visits to the three pages above, by day and week. Public, but not linked from the site |
 
 | Command | What it does |
 | --- | --- |
@@ -59,6 +60,7 @@ The model sets these through optional fields of its usual reply (`answer`, `prop
 | `src/lib/sim/digest.ts` | The "While you were away" summary of the last 24 ticks, built from stored events and gazettes. No model involved |
 | `src/lib/sim/worker.ts` | Loads the town, plays a tick, saves it |
 | `src/lib/db/` | Reading and saving the town |
+| `src/lib/visits/` | What counts as a visit, and the sums behind `/stats` |
 | `src/components/` | The site |
 
 ## Set up the database
@@ -77,11 +79,22 @@ npm run db:setup
 
 Schema changes after the first are in `db/migrations/002_social_memory.sql`. They only add columns with defaults and replace `commit_tick`, and are safe to run again. `npm run db:setup` applies them, and so does the worker by itself before it first reads the town, so an existing database needs no manual step.
 
+`003_visit_counter.sql` adds the tables for the visit counter. `npm run db:setup` applies it too, and otherwise the site creates the tables itself when the first visit arrives.
+
 Run `npm run sim:tick`, then start the site. The badge should read "Live".
 
 Browsers never connect to the database. The site's server reads it and serves a public, read-only copy at `/api/town`. Each tick is saved by the `commit_tick` function in a single transaction, and it is rejected if another worker has already moved the town on.
 
-**Staying within the free plan.** The database sleeps after five idle minutes, and the plan allows 100 compute hours a month. A tick every hour should use about 16. A tick every minute would never let it sleep and would run out in about 17 days. The site caches the town until the worker reports a new tick, so visitors do not wake the database.
+**Staying within the free plan.** The database sleeps after five idle minutes, and the plan allows 100 compute hours a month. A tick every hour should use about 16. A tick every minute would never let it sleep and would run out in about 17 days. The site caches the town until the worker reports a new tick, so reading the town does not wake it. Counting a visit does: see below.
+
+## Count visits
+
+Each page view on `/`, `/live` and `/gazette` is reported to `/api/visit` and counted in the same database. `/stats` shows the totals. Days are UTC and weeks start on Monday.
+
+- **Private.** No cookies, and no IP address or browser name is stored. Visitors are told apart by a keyed hash (HMAC-SHA-256 of address, browser and date) that changes every day and is deleted when a visit arrives two or more days later. So a weekly figure is the sum of its daily ones, and someone who returns on three days counts three times.
+- **Production only.** Visits are recorded only where `VERCEL_ENV` is `production`. Previews and local copies may share the production database, so they never write to it, though their `/stats` can read it. This needs Vercel's system environment variables to be exposed, which is the default.
+- **Out of the way.** Known robots and automated browsers are ignored, and one visitor adds at most 200 views a day. If the database is missing or fails, the page is unaffected and the visit is not counted.
+- **Compute.** A visit wakes a sleeping database for about five minutes. Visitors around the clock would use up the free plan's monthly allowance in about 17 days, which would stop the town as well. Watch the usage in Neon if the site gets busy.
 
 ## Run the worker with Muse Glimmer
 
@@ -130,6 +143,7 @@ Import the repository into the project that owns the database, which supplies `D
 | --- | --- |
 | `GITHUB_DISPATCH_TOKEN` | Starting the scheduled ticks. A fine-grained GitHub token for this repository only, with **Actions: Read and write**. When it expires, the town stops |
 | `SIM_API_SECRET` | Letting the worker tell the site about new ticks. Without it, the site can be up to 15 minutes behind |
+| `VISIT_SALT` | Optional. A long random string for hashing visitors. Without it, `DATABASE_URL` is the key |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_REASONING_EFFORT`, `SIM_MODE` | Only for the tick route with a model |
 
 You can also trigger a tick through the site:
