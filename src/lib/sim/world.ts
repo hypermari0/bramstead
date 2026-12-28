@@ -234,8 +234,8 @@ export const RULES = {
   /** Fraction by which a price must move in a day to make the news. */
   swingThreshold: 0.35,
   historyLength: 48,
-  messageLength: 280,
-  thoughtLength: 240,
+  messageLength: 600,
+  thoughtLength: 400,
 } as const;
 
 /** The goods a person may make: those of their own trade. */

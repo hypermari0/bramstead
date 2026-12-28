@@ -120,13 +120,27 @@ export function totalDebt(state: Pick<TownState, "agents">): number {
 // Parsing: turns untrusted input into a well-formed action
 // ---------------------------------------------------------------------------
 
+/** Closing punctuation with any closing quotes, but not the full stop of a title such as "Mr." */
+const SENTENCE_END = /(?<!\b(?:Mrs?|Ms|Dr|St|Rev|Messrs))[.!?]+["'”’)\]]*(?=\s|$)/g;
+
+/** Shortens text to its last whole sentence within the limit or, failing that, to its last whole word and "…". */
+function trimToSentence(text: string, limit: number): string {
+  if (text.length <= limit) return text;
+  const ends = [...text.matchAll(SENTENCE_END)].map((match) => match.index + match[0].length);
+  const sentenceEnd = ends.findLast((end) => end <= limit);
+  if (sentenceEnd) return text.slice(0, sentenceEnd);
+  // One place is kept for the ellipsis. Only a single word longer than the limit is ever cut.
+  const wordEnd = text.lastIndexOf(" ", limit - 1);
+  return `${text.slice(0, wordEnd > 0 ? wordEnd : limit - 1).replace(/[\s,;:–—-]+$/, "")}…`;
+}
+
 function cleanText(value: unknown, limit: number): string {
   if (typeof value !== "string") return "";
-  return value
+  const text = value
     .replace(/[\u0000-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, " ")
     .replace(/\s+/g, " ")
-    .trim()
-    .slice(0, limit);
+    .trim();
+  return trimToSentence(text, limit);
 }
 
 export function cleanThought(value: unknown): string {

@@ -192,7 +192,7 @@ The day and the night:
 - The night is for company: answer what was said to you, pass on what you know of others, air your opinions, and have it out with whoever has wronged you if you must. Offers can still be taken up or turned down, and bargains struck. Later speakers hear what earlier ones said that same night.
 
 Reply with one JSON object and nothing else:
-{"thought": "one or two private sentences in your own voice", "action": { ... }, "speech": { ... }, "answer": { ... }, "proposal": { ... }, "intention": { ... }}
+{"thought": "one or two private sentences in your own voice, at most ${RULES.thoughtLength} characters", "action": { ... }, "speech": { ... }, "answer": { ... }, "proposal": { ... }, "intention": { ... }}
 Only "thought" and "action" are required. Leave the other fields out, or set them to null, unless you mean them (see below).
 
 The action must be exactly one of:
@@ -209,6 +209,7 @@ The action must be exactly one of:
 Speech (optional): alongside your action you may say one remark to a person who is at your current place when your turn begins, even if you then move away. It costs no energy and does not replace your action. Use the "converse" action instead only when talking is all you want to do this turn.
 {"withAgentId":"<person id>","aboutAgentId":"<id of the third person you are speaking of>"|null,"tone":"hostile"|"neutral"|"friendly","message":"<what you say aloud>"}
 How to speak:
+- Keep what you say aloud to 2 or 3 complete sentences, at most ${RULES.messageLength} characters in all, and finish your last sentence.
 ${night ? NIGHT_SPEECH : DAY_SPEECH}
 Speech to someone who is not there is ignored. Your action is carried out either way.
 
