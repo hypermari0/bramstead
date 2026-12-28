@@ -1,0 +1,237 @@
+{
+ "recordedAt": "2026-12-28T17:15:42.774883+00:00",
+ "tick": 176,
+ "treasury": 1723.7,
+ "bonds": [
+  {
+   "a": "josiah-thackeray",
+   "b": "tobias-grindley",
+   "kind": "alliance",
+   "sinceTick": 54
+  },
+  {
+   "a": "hannah-winterbourne",
+   "b": "tobias-grindley",
+   "kind": "alliance",
+   "sinceTick": 98
+  },
+  {
+   "a": "hannah-winterbourne",
+   "b": "nathaniel-birch",
+   "kind": "alliance",
+   "sinceTick": 113
+  },
+  {
+   "a": "nathaniel-birch",
+   "b": "silas-crowther",
+   "kind": "alliance",
+   "sinceTick": 132
+  },
+  {
+   "a": "abigail-stokes",
+   "b": "edmund-fairleigh",
+   "kind": "rivalry",
+   "sinceTick": 152
+  },
+  {
+   "a": "hannah-winterbourne",
+   "b": "josiah-thackeray",
+   "kind": "alliance",
+   "sinceTick": 152
+  },
+  {
+   "a": "eliza-marlowe",
+   "b": "reuben-hartshorne",
+   "kind": "alliance",
+   "sinceTick": 153
+  },
+  {
+   "a": "edmund-fairleigh",
+   "b": "eliza-marlowe",
+   "kind": "alliance",
+   "sinceTick": 176
+  }
+ ],
+ "agents": [
+  {
+   "id": "abigail-stokes",
+   "name": "Abigail Stokes",
+   "profession": "Weaver",
+   "status": "active",
+   "pounds": 254.75,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 1,
+    "iron": 2,
+    "cotton": 20
+   }
+  },
+  {
+   "id": "edmund-fairleigh",
+   "name": "Edmund Fairleigh",
+   "profession": "Bill broker",
+   "status": "active",
+   "pounds": 54.95,
+   "debt": 1.45,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 0,
+    "iron": 10,
+    "cotton": 0
+   }
+  },
+  {
+   "id": "eliza-marlowe",
+   "name": "Eliza Marlowe",
+   "profession": "Cotton factor",
+   "status": "active",
+   "pounds": 36.7,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 3,
+    "iron": 0,
+    "cotton": 0
+   }
+  },
+  {
+   "id": "hannah-winterbourne",
+   "name": "Hannah Winterbourne",
+   "profession": "Tavern keeper",
+   "status": "active",
+   "pounds": 121.5,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 12,
+    "iron": 0,
+    "cotton": 18
+   }
+  },
+  {
+   "id": "josiah-thackeray",
+   "name": "Josiah Thackeray",
+   "profession": "Colliery master",
+   "status": "active",
+   "pounds": 123.6,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 18,
+    "iron": 1,
+    "cotton": 2
+   }
+  },
+  {
+   "id": "martha-pellbrook",
+   "name": "Martha Pellbrook",
+   "profession": "Mill owner",
+   "status": "active",
+   "pounds": 307.85,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 0,
+    "iron": 4,
+    "cotton": 2
+   }
+  },
+  {
+   "id": "nathaniel-birch",
+   "name": "Nathaniel Birch",
+   "profession": "Collier",
+   "status": "active",
+   "pounds": 102.9,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 15,
+    "iron": 5,
+    "cotton": 0
+   }
+  },
+  {
+   "id": "reuben-hartshorne",
+   "name": "Reuben Hartshorne",
+   "profession": "Engine-wright",
+   "status": "active",
+   "pounds": 89.7,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 16,
+    "iron": 15,
+    "cotton": 1
+   }
+  },
+  {
+   "id": "silas-crowther",
+   "name": "Silas Crowther",
+   "profession": "Ironmaster",
+   "status": "active",
+   "pounds": 28.6,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 22,
+    "iron": 12,
+    "cotton": 0
+   }
+  },
+  {
+   "id": "tobias-grindley",
+   "name": "Tobias Grindley",
+   "profession": "Boatman",
+   "status": "active",
+   "pounds": 14.55,
+   "debt": 0,
+   "bankruptcies": 0,
+   "inventory": {
+    "beer": 0,
+    "coal": 7,
+    "iron": 0,
+    "cotton": 0
+   }
+  }
+ ],
+ "market": {
+  "coal": {
+   "price": 1.3,
+   "basePrice": 1,
+   "stock": 36,
+   "targetStock": 50,
+   "history": [0.95, 0.95, 0.95, 1, 1.5, 1.25, 1.25, 1.3, 1.3, 1.3, 1.55, 1.6, 1.6, 1.6, 1.1, 1.15, 1.4, 1.4, 1.05, 1.1, 1.1, 0.95, 0.95, 1, 1.45, 1.2, 1.2, 1.25, 1, 0.85, 0.85, 0.9, 0.8, 1, 1, 1.05, 1.05, 1.3, 1.3, 1.35, 1.2, 1.2, 1.2, 1.25, 1.25, 1.25, 1.25, 1.3]
+  },
+  "iron": {
+   "price": 3,
+   "basePrice": 3,
+   "stock": 28,
+   "targetStock": 28,
+   "history": [1.95, 1.95, 1.95, 2.6, 2.6, 2.15, 2.15, 2.9, 2.9, 2.9, 1.45, 2.3, 2, 2, 2, 2.7, 1.8, 1.8, 1.8, 2.8, 2.8, 2.8, 1.85, 2.6, 2.6, 3.1, 3.1, 3.7, 2.15, 2.15, 2.15, 2.7, 2.7, 3.2, 5.35, 5.7, 5.7, 1.95, 1.95, 2.45, 2, 2, 1.4, 2.3, 2.3, 2.3, 2.3, 3]
+  },
+  "cotton": {
+   "price": 4.35,
+   "basePrice": 4.5,
+   "stock": 27,
+   "targetStock": 26,
+   "history": [5.8, 5.8, 3, 4.65, 2.25, 3.25, 3.25, 5.6, 5, 4.2, 4.2, 5.8, 8.05, 11.65, 11.65, 10.05, 3.35, 1.85, 1.85, 4.65, 4.65, 6.75, 3.25, 5.4, 3.75, 3.75, 3.75, 5.8, 8.35, 8.35, 5.8, 6.75, 5.6, 5.6, 5.6, 6.75, 4.65, 4.65, 4.65, 6.05, 6.05, 4.85, 2.35, 5.8, 5.8, 5.8, 2.8, 4.35]
+  },
+  "beer": {
+   "price": 2.45,
+   "basePrice": 1.1,
+   "stock": 7,
+   "targetStock": 44,
+   "history": [2.45, 2.6, 2.6, 2.25, 2.35, 2.3, 2.55, 2.25, 2.6, 2.65, 1.9, 2.1, 2.1, 2.1, 1.65, 1.95, 1.95, 1.95, 2.25, 2.35, 2.35, 2.05, 2.05, 2.1, 2.85, 2.85, 2.85, 2.45, 2.45, 2.45, 1.95, 2.35, 2.35, 2.35, 2.35, 2.4, 1.85, 1.85, 1.85, 2.2, 2.2, 2.3, 2.3, 2.35, 2.85, 2.85, 2.85, 2.45]
+  }
+ }
+}

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { EXPERIMENT_PAUSED } from "@/lib/pause";
 import { dateLabel, dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
 import type { EventType, LocationId, TownEvent } from "@/lib/sim/types";
 import { AgentPortrait } from "./AgentPortrait";
@@ -80,7 +81,10 @@ export function Feed() {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-4" tabIndex={0} role="group" aria-label="Events, newest first">
         {groups.length === 0 && (
           <p className="py-8 text-ash">
-            Nothing of this kind has happened lately{place ? " at this place" : ""}. New events appear here as the town goes about its day.
+            Nothing of this kind has happened lately{place ? " at this place" : ""}.{" "}
+            {EXPERIMENT_PAUSED
+              ? "The town is paused, so no new events will appear."
+              : "New events appear here as the town goes about its day."}
           </p>
         )}
         {groups.map((group) => (

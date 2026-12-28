@@ -4,6 +4,8 @@ Bramstead is a small English industrial town in the 1790s, lived in by ten auton
 
 The economy is inspired by *Brass: Birmingham*: four goods that depend on one another, and prices that climb as stock runs out.
 
+**The experiment is paused.** The town stands at its last recorded tick and nothing moves it on by itself. The site stays open as an archive, with the findings at `/#findings`. See [Pause and resume](#pause-and-resume).
+
 ## Run it
 
 Needs Node 22 or newer.
@@ -13,12 +15,12 @@ npm install
 npm run dev
 ```
 
-With no configuration, the site opens in demo mode. The town is played in your browser by a scripted policy and starts over on reload. A banner says so.
+With no configuration, the site opens in demo mode. The town is played by a scripted policy, not a model, and a banner says so. While the experiment is paused the demo stands still too. Otherwise it plays on in your browser and starts over on reload.
 
 | Page | What it shows |
 | --- | --- |
-| `/` | The overview: what Bramstead is and how it works |
-| `/live` | The live town: a digest of the last 24 hours, then the map, activity, prices and people |
+| `/` | The overview: what Bramstead is, the findings from the experiment and how it works |
+| `/live` | The town: the map with a digest of the last 24 ticks, activity, prices and people |
 | `/gazette` | Every edition of *The Bramstead Gazette* still in the town's memory |
 | `/stats` | Visits to the three pages above, by day and week. Public, but not linked from the site |
 
@@ -34,7 +36,7 @@ With no configuration, the site opens in demo mode. The town is played in your b
 
 ## How it works
 
-Four ticks make a day, and one tick is played every hour, so a day in Bramstead takes four real hours. On each tick, every agent proposes one action. The rule engine in `src/lib/sim/engine.ts` parses it, checks it against the state of the town, and either applies it or refuses it. The model never changes a balance, an inventory or a position itself.
+Four ticks make a day, and while the experiment runs one tick is played every hour, so a day in Bramstead takes four real hours. On each tick, every agent proposes one action. The rule engine in `src/lib/sim/engine.ts` parses it, checks it against the state of the town, and either applies it or refuses it. The model never changes a balance, an inventory or a position itself.
 
 The first three ticks of a day (morning, midday, afternoon) are for work, travel, the market and the bank. The fourth is the night at the Red Lion: at nightfall everyone with the energy for it is taken to the tavern without spending their turn, the works, market and bank are shut, and the only actions allowed are `converse`, `negotiate` (face to face) and `rest` (a pint by the fire, paid to the keeper). Open matters can be answered, offers and promises made, and a hostile word to the face of a rival, or of someone who has given offence, is recorded as a confrontation. Each person is told the talk of the town, what rankles with them and a matter or two besides trade (`src/lib/sim/tavern.ts`), all drawn from recorded events and memories, so gossip and quarrels have a cause. Those who act later that night hear what was said earlier. At first light everyone goes back to where they came from.
 
@@ -60,6 +62,8 @@ The model sets these through optional fields of its usual reply (`answer`, `prop
 | `src/lib/sim/digest.ts` | The "While you were away" summary of the last 24 ticks, built from stored events and gazettes. No model involved |
 | `src/lib/sim/worker.ts` | Loads the town, plays a tick, saves it |
 | `src/lib/db/` | Reading and saving the town |
+| `src/lib/pause.ts` | Whether the experiment is paused |
+| `src/lib/findings.ts` | The figures behind the findings, worked out from the town. `findings-snapshot.json` is a saved copy of the real town, shown when the database cannot be read |
 | `src/lib/visits/` | What counts as a visit, and the sums behind `/stats` |
 | `src/components/` | The site |
 
@@ -81,7 +85,7 @@ Schema changes after the first are in `db/migrations/002_social_memory.sql`. The
 
 `003_visit_counter.sql` adds the tables for the visit counter. `npm run db:setup` applies it too, and otherwise the site creates the tables itself when the first visit arrives.
 
-Run `npm run sim:tick`, then start the site. The badge should read "Live".
+Run `npm run sim:tick`, then start the site. The badge should read "Experiment Paused · Archived State", or "Live" once the experiment is resumed.
 
 Browsers never connect to the database. The site's server reads it and serves a public, read-only copy at `/api/town`. Each tick is saved by the `commit_tick` function in a single transaction, and it is rejected if another worker has already moved the town on.
 
@@ -120,7 +124,7 @@ Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `
 
 ## Run the worker on GitHub Actions
 
-`.github/workflows/sim-tick.yml` plays one tick each time it is started. Vercel starts it at the top of every hour, as set in `vercel.json`, and you can also start it from the Actions tab. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
+`.github/workflows/sim-tick.yml` plays one tick each time it is started. You can start it from the Actions tab at any time. While the experiment runs, Vercel also starts it at the top of every hour. Add these under **Settings > Secrets and variables > Actions**, as repository secrets:
 
 | Secret | | Value |
 | --- | --- | --- |
@@ -133,7 +137,38 @@ Run one worker at a time. Without `DATABASE_URL`, the worker keeps its town in `
 | `SIM_API_SECRET` | Recommended | The same value as on the site. Needed with `SITE_URL` |
 | `SIM_MODE` | Optional | `llm` if unset. `mock` plays the scripted policy, with no model |
 
-Do not run `npm run sim:loop` against the same database at the same time. On Vercel's free plan, a run may start up to 15 minutes late. To pause the town, run `vercel schedules disable sim-tick`. In a public repository, the run logs are public too.
+Do not run `npm run sim:loop` against the same database at the same time. On Vercel's free plan, a run may start up to 15 minutes late. In a public repository, the run logs are public too.
+
+## Pause and resume
+
+The town moves only when something starts a tick. While it is paused:
+
+- `vercel.json` has no `schedules`, so Vercel starts nothing. Deploying to production removes the schedule that was there.
+- `src/app/api/sim/schedule/route.ts` starts nothing even if it is called. Its trigger stays in `vercel.json`, which keeps the route off the public internet.
+- The GitHub workflow has no cron. It runs only when started by hand.
+- Open pages read the town once and do not poll.
+
+A tick already running when the pause is deployed will still finish and be saved. The site shows whatever tick is latest.
+
+**To play a single tick**, leave everything as it is and start the workflow from the Actions tab, or run `gh workflow run sim-tick.yml --ref main`. Reload the site to see it.
+
+**To resume hourly ticks:**
+
+1. Set `EXPERIMENT_PAUSED` to `false` in `src/lib/pause.ts`. The live badge, polling and wording come back with it.
+2. Put the schedule back in `vercel.json`, beside `functions`:
+
+   ```json
+   "schedules": {
+     "sim-tick": {
+       "schedule": "0 * * * *",
+       "function": "api/sim/schedule"
+     }
+   }
+   ```
+
+3. Check that `GITHUB_DISPATCH_TOKEN` in Vercel has not expired, then deploy to production.
+
+`npm test` fails if only one of the first two steps is done. The town carries on from its last tick, with nothing lost. To pause again, undo both.
 
 ## Deploy to Vercel
 
@@ -141,7 +176,7 @@ Import the repository into the project that owns the database, which supplies `D
 
 | Variable | Needed for |
 | --- | --- |
-| `GITHUB_DISPATCH_TOKEN` | Starting the scheduled ticks. A fine-grained GitHub token for this repository only, with **Actions: Read and write**. When it expires, the town stops |
+| `GITHUB_DISPATCH_TOKEN` | Starting the scheduled ticks. A fine-grained GitHub token for this repository only, with **Actions: Read and write**. When it expires, the town stops. Not used while the experiment is paused |
 | `SIM_API_SECRET` | Letting the worker tell the site about new ticks. Without it, the site can be up to 15 minutes behind |
 | `VISIT_SALT` | Optional. A long random string for hashing visitors. Without it, `DATABASE_URL` is the key |
 | `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `LLM_REASONING_EFFORT`, `SIM_MODE` | Only for the tick route with a model |

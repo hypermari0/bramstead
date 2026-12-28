@@ -62,9 +62,13 @@ export default function TownMap3D({ onFailure }: { onFailure: () => void }) {
 
       {night && (
         <p className="pointer-events-none absolute top-3 left-3 rounded-sm border border-seam bg-slate/90 px-2.5 py-1 text-xs text-linen">
-          Night at the Red Lion<span aria-hidden="true"> · </span>
-          <span className="sr-only">, </span>
-          {gathered} of {agents.length} gathered, works and market shut
+          Night at the Red Lion
+          {/* A phone has no room for the rest beside the digest button. */}
+          <span className="sr-only md:not-sr-only">
+            <span aria-hidden="true"> · </span>
+            <span className="sr-only">, </span>
+            {gathered} of {agents.length} gathered, works and market shut
+          </span>
         </p>
       )}
 

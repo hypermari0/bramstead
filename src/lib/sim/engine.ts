@@ -34,6 +34,7 @@ import {
   type Conversation,
   type EventType,
   type LocationId,
+  type MarketPrice,
   type Matter,
   type Resource,
   type Speech,
@@ -104,7 +105,10 @@ export function carried(agent: Agent): number {
 }
 
 /** Money plus goods at listed prices, less debt. */
-export function netWorth(agent: Agent, state: Pick<TownState, "market">): number {
+export function netWorth(
+  agent: Pick<Agent, "pounds" | "debt" | "inventory">,
+  state: { market: Record<Resource, Pick<MarketPrice, "price">> },
+): number {
   const goods = RESOURCES.reduce(
     (sum, resource) => sum + agent.inventory[resource] * state.market[resource].price,
     0,
@@ -112,7 +116,7 @@ export function netWorth(agent: Agent, state: Pick<TownState, "market">): number
   return toShilling(agent.pounds + goods - agent.debt);
 }
 
-export function totalDebt(state: Pick<TownState, "agents">): number {
+export function totalDebt(state: { agents: Pick<Agent, "debt">[] }): number {
   return toShilling(state.agents.reduce((sum, agent) => sum + agent.debt, 0));
 }
 

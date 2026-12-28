@@ -2,8 +2,9 @@ import type { Metadata } from "next";
 import { Feed } from "@/components/Feed";
 import { Ledger } from "@/components/Ledger";
 import { TownMap } from "@/components/TownMap";
+import { EXPERIMENT_PAUSED } from "@/lib/pause";
 
-export const metadata: Metadata = { title: "Live Town" };
+export const metadata: Metadata = { title: EXPERIMENT_PAUSED ? "The Town" : "Live Town" };
 
 export default function LiveTownPage() {
   return (
