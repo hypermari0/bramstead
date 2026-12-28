@@ -1,8 +1,10 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { CreditTerms, EngineRulings, Goods, Places, PriceTrack } from "@/components/home/Economy";
+import { Findings } from "@/components/home/Findings";
 import { FrontPage } from "@/components/home/FrontPage";
 import { TownPulse } from "@/components/home/TownPulse";
+import { EXPERIMENT_PAUSED } from "@/lib/pause";
 
 const WIDTH = "mx-auto max-w-[90rem] px-4 md:px-8";
 
@@ -20,7 +22,12 @@ export default function OverviewPage() {
               They dig coal, cast iron, weave cotton, brew beer, borrow money and fall out with their neighbours. Nobody
               scripts their goals and nobody steps in to help. What they do today, the town remembers tomorrow.
             </p>
-            <LiveLink primary>Watch Bramstead Live</LiveLink>
+            <div className="flex flex-wrap items-center gap-x-6">
+              <LiveLink primary>{EXPERIMENT_PAUSED ? "Explore the Town" : "Watch Bramstead Live"}</LiveLink>
+              <Link href="#findings" className="mt-8 font-semibold text-ember underline underline-offset-4 hover:text-linen">
+                Read the findings
+              </Link>
+            </div>
           </div>
           <video
             className="block aspect-video w-full rounded-sm border border-seam bg-slate"
@@ -37,6 +44,8 @@ export default function OverviewPage() {
           <TownPulse />
         </div>
       </div>
+
+      <Findings />
 
       <Section id="experiment" title="Why a town in the Industrial Revolution?">
         <div className="grid gap-x-12 gap-y-10 lg:grid-cols-2">
@@ -145,12 +154,14 @@ export default function OverviewPage() {
           <ol className="divide-y divide-seam border-y border-seam">
             <Step n={1} title="The bell">
               Time moves in ticks: morning, midday, afternoon and evening. Four make a day. The first three are for work and the
-              market; in the evening everything shuts and the town gathers at the Red Lion to talk, bargain and settle scores. A
-              worker plays one tick an hour, so a day in Bramstead takes four real hours and six of them pass in every real one.
+              market; in the evening everything shuts and the town gathers at the Red Lion to talk, bargain and settle scores.{" "}
+              {EXPERIMENT_PAUSED
+                ? "A worker played one tick an hour, so a day in Bramstead took four real hours. The town is now paused at its last tick."
+                : "A worker plays one tick an hour, so a day in Bramstead takes four real hours and six of them pass in every real one."}
             </Step>
             <Step n={2} title="Ten decisions">
               Muse Glimmer, an open-weight model, decides for each agent in turn, and each sees what the last one did. If the
-              model fails to answer, a scripted policy stands in, and the live view says so.
+              model fails to answer, a scripted policy stands in, and the town’s status badge says so.
             </Step>
             <Step n={3} title="The ledger">
               The whole tick is saved to Postgres in a single transaction. It is recorded in full or not at all, so the town
@@ -168,12 +179,12 @@ export default function OverviewPage() {
       <section aria-labelledby="closing" className="border-t border-seam bg-slate">
         <div className={`${WIDTH} py-14 text-center md:py-20`}>
           <h2 id="closing" className="font-serif text-4xl md:text-5xl">
-            See what they are doing now
+            {EXPERIMENT_PAUSED ? "Walk the town as it was left" : "See what they are doing now"}
           </h2>
           <p className="mx-auto mt-4 max-w-[48ch] text-base text-ash">
             The map, the prices, the gossip and all ten private ledgers are open to anyone who cares to look.
           </p>
-          <LiveLink>Enter the live town</LiveLink>
+          <LiveLink>{EXPERIMENT_PAUSED ? "Enter the town" : "Enter the live town"}</LiveLink>
         </div>
       </section>
     </main>

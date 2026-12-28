@@ -29,7 +29,7 @@ describe("While you were away", () => {
   test("a digest cached before days existed still renders, without them", () => {
     const { days: _days, ...stale } = fresh;
     const html = render(stale as Digest);
-    assert.match(html, /While you were away/);
+    assert.match(html, /While you were away|Last days recorded/);
     assert.match(html, /What happened/);
     assert.doesNotMatch(html, /Day by day/);
   });

@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { EXPERIMENT_PAUSED } from "@/lib/pause";
 import { dateLabel, dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
 import { formatMoney } from "@/lib/sim/money";
 import { StatusBadge } from "../Masthead";
@@ -19,13 +20,13 @@ export function TownPulse() {
     <section aria-labelledby="pulse-heading">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3">
         <h2 id="pulse-heading" className="font-serif text-xl">
-          The town at this hour
+          {EXPERIMENT_PAUSED ? "Where the town stands" : "The town at this hour"}
         </h2>
         <StatusBadge />
         {source.kind === "demo" && (
           <p className="text-sm text-ash">
             {source.problem ? "The live town could not be reached. " : ""}
-            This stand-in is played in your browser by a scripted policy, not a language model.
+            This stand-in is played by a scripted policy, not a language model.
           </p>
         )}
       </div>

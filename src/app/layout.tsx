@@ -15,7 +15,7 @@ const mono = IBM_Plex_Mono({ subsets: ["latin"], weight: ["400", "500"], variabl
 export const metadata: Metadata = {
   title: { default: "Bramstead", template: "%s | Bramstead" },
   description:
-    "A small English industrial town of the 1790s, lived in by ten autonomous agents. Watch them work, trade, quarrel and go bankrupt.",
+    "A small English industrial town of the 1790s, lived in by ten autonomous agents. Explore their work, trades, friendships and quarrels, and what the experiment found.",
 };
 
 // Rebuilding a page is cheap: the town itself comes from a cache that the worker clears.

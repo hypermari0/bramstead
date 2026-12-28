@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { EXPERIMENT_PAUSED } from "@/lib/pause";
 import { runMockTick } from "@/lib/sim/simulate";
 import type { Agent, Location, LocationId } from "@/lib/sim/types";
 import type { TownSnapshot } from "@/lib/db/town";
@@ -17,7 +18,7 @@ import type { InitialTown, Source } from "@/lib/town-source";
 const DEMO_TICK_MS = 7_000;
 const LIVE_POLL_MS = 60_000;
 
-export type Connection = "demo" | "live" | "lost";
+export type Connection = "demo" | "live" | "lost" | "paused";
 
 interface TownContext {
   snapshot: TownSnapshot;
@@ -43,12 +44,12 @@ export function TownProvider({ initial, children }: { initial: InitialTown; chil
   const { source } = initial;
   const isLive = source.kind === "live";
   const [snapshot, setSnapshot] = useState(initial.snapshot);
-  const [connection, setConnection] = useState<Connection>(isLive ? "live" : "demo");
+  const [connection, setConnection] = useState<Connection>(!isLive ? "demo" : EXPERIMENT_PAUSED ? "paused" : "live");
   const [selectedAgentId, selectAgent] = useState<string | null>(null);
   const [place, setPlace] = useState<LocationId | null>(null);
 
   useEffect(() => {
-    if (isLive) return;
+    if (isLive || EXPERIMENT_PAUSED) return;
     const timer = setInterval(() => {
       setSnapshot((current) => ({ ...current, state: runMockTick(current.state).state }));
     }, DEMO_TICK_MS);
@@ -66,13 +67,15 @@ export function TownProvider({ initial, children }: { initial: InitialTown; chil
         const next = (await response.json()) as TownSnapshot;
         // A slow answer must never replace a newer one.
         setSnapshot((current) => (next.state.tick >= current.state.tick ? next : current));
-        setConnection("live");
+        if (!EXPERIMENT_PAUSED) setConnection("live");
       } catch {
-        if (!request.signal.aborted) setConnection("lost");
+        if (!request.signal.aborted && !EXPERIMENT_PAUSED) setConnection("lost");
       }
     };
     // The page itself may have been cached before the latest tick.
     void refresh();
+    // A paused town does not change, so one look is enough.
+    if (EXPERIMENT_PAUSED) return () => request.abort();
     const timer = setInterval(() => void refresh(), LIVE_POLL_MS);
     const onVisible = () => void refresh();
     document.addEventListener("visibilitychange", onVisible);

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { EXPERIMENT_PAUSED } from "@/lib/pause";
 import { dateLabel, dayOfTick, phaseOfTick } from "@/lib/sim/calendar";
 import {
   buildDigest,
@@ -27,6 +28,8 @@ function when(tick: number): string {
 function signed(pounds: number): string {
   return `${pounds > 0 ? "+" : ""}${formatMoney(pounds)}`;
 }
+
+const TITLE = EXPERIMENT_PAUSED ? "Last days recorded" : "While you were away";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -70,7 +73,7 @@ export function DigestPanel() {
         }}
         className="absolute top-3 right-3 z-10 flex items-center gap-1.5 rounded-sm border border-seam bg-slate/90 px-2.5 py-1 text-xs text-linen hover:bg-lift"
       >
-        While you were away
+        {TITLE}
         {notable > 0 && (
           <>
             <span
@@ -160,10 +163,10 @@ function Drawer({
         <div className="flex items-start justify-between gap-3 border-b border-seam px-5 py-3">
           <div className="min-w-0">
             <h2 id={titleId} className="font-serif text-xl leading-tight">
-              While you were away
+              {TITLE}
             </h2>
             <p className="mt-0.5 text-sm text-ash">
-              {digest.partial ? "Since the town opened" : "The last 24 hours"}
+              {digest.partial ? "Since the town opened" : EXPERIMENT_PAUSED ? "The last 24 ticks before the pause" : "The last 24 hours"}
               <span aria-hidden="true"> · </span>
               <span className="sr-only">, </span>
               {first === last ? first : `${first} to ${last}`}

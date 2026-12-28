@@ -5,11 +5,5 @@
     "src/app/api/sim/schedule/route.ts": {
       "experimentalTriggers": [{ "type": "schedule/v1beta" }]
     }
-  },
-  "schedules": {
-    "sim-tick": {
-      "schedule": "0 * * * *",
-      "function": "api/sim/schedule"
-    }
   }
 }

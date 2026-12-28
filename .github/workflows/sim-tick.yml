@@ -1,7 +1,8 @@
 name: Simulation tick
 
 on:
-  # Vercel Schedules starts a run every 15 minutes. See src/app/api/sim/schedule/route.ts.
+  # The experiment is paused, so nothing starts this by itself. Run it by hand to play one tick.
+  # While the experiment runs, Vercel Schedules starts it: see "Pause and resume" in the README.
   workflow_dispatch: {}
 
 permissions:

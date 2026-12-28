@@ -1,7 +1,7 @@
 /** The only pages that are counted, and so the only paths that can reach the database. */
 export const COUNTED_PAGES = [
   { path: "/", label: "Overview" },
-  { path: "/live", label: "Live Town" },
+  { path: "/live", label: "The Town" },
   { path: "/gazette", label: "The Gazette" },
 ] as const;
 
