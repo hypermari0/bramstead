@@ -2,14 +2,14 @@ import assert from "node:assert/strict";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, describe, test } from "node:test";
-import { applyAction, applyDecision, checkInvariants, endTick, findAgent, TickLog } from "./engine";
+import { applyAction, applyDecision, checkInvariants, cleanThought, endTick, findAgent, parseAction, parseSpeech, TickLog } from "./engine";
 import { createLlmDecider, extractJson, readLlmConfig } from "./llm";
 import { quoteBuy, quoteSell, unitPrice } from "./market";
 import { formatMoney } from "./money";
 import { createInitialState } from "./seed";
 import { runMockTick, runTick } from "./simulate";
 import { RESOURCES, type TownState } from "./types";
-import { LOCATIONS, nextStep } from "./world";
+import { LOCATIONS, nextStep, RULES } from "./world";
 import { readSimMode } from "./worker";
 
 function act(state: TownState, agentId: string, action: unknown) {
@@ -272,6 +272,55 @@ describe("speech alongside an action", () => {
   });
 });
 
+describe("long speech and thoughts", () => {
+  /** What is recorded of a message, which must be the same for a remark and for the converse action. */
+  const said = (message: string): string => {
+    const speech = parseSpeech({ withAgentId: "josiah-thackeray", message });
+    const action = parseAction({ type: "converse", withAgentId: "josiah-thackeray", message });
+    assert.ok(speech.ok && action.ok && action.value.type === "converse");
+    assert.equal(action.value.message, speech.value.message);
+    return speech.value.message;
+  };
+  const words = (length: number) => "coal and iron ".repeat(Math.ceil(length / 14)).slice(0, length).trim();
+
+  test("text within the limit is kept whole, finished or not", () => {
+    assert.equal(said("  Good morning.   How is the "), "Good morning. How is the");
+    const full = "a".repeat(RULES.messageLength);
+    assert.equal(said(full), full);
+  });
+
+  test("text over the limit ends at its last complete sentence", () => {
+    const kept = "You owe me for the coal. Will you pay?";
+    assert.equal(said(`${kept} ${words(RULES.messageLength)}.`), kept);
+    const exact = `${"a".repeat(RULES.messageLength - 1)}.`;
+    assert.equal(said(`${exact} And more.`), exact);
+  });
+
+  test("closing quotes stay with their sentence, and titles and sums do not end one", () => {
+    for (const kept of ["He told me “I will not pay!”", 'He told me "I will not pay."']) {
+      assert.equal(said(`${kept} So I went to Mr. Thackeray with 2.50 pounds ${words(RULES.messageLength)}`), kept);
+    }
+  });
+
+  test("text over the limit with no sentence end stops at a whole word with an ellipsis", () => {
+    const text = words(RULES.messageLength * 2);
+    const message = said(text);
+    assert.ok(message.length <= RULES.messageLength && message.length > RULES.messageLength - 10);
+    assert.ok(message.endsWith("…"));
+    assert.ok(text.startsWith(`${message.slice(0, -1)} `));
+    assert.equal(said(`coal, ${"a".repeat(RULES.messageLength)}`), "coal…");
+    assert.equal(said("a".repeat(RULES.messageLength + 1)).length, RULES.messageLength);
+  });
+
+  test("thoughts are trimmed the same way at their own limit", () => {
+    const kept = `${words(RULES.thoughtLength - 20)}.`;
+    assert.equal(cleanThought(`${kept} ${words(100)}.`), kept);
+    const thought = cleanThought(words(RULES.thoughtLength * 2));
+    assert.ok(thought.length <= RULES.thoughtLength);
+    assert.match(thought, / (coal|and|iron)…$/);
+  });
+});
+
 describe("language model", () => {
   let server: Server;
   let answer: (body: { messages: { content: string }[]; response_format?: unknown; reasoning_effort?: string }) => { status: number; content: string };
@@ -345,6 +394,8 @@ describe("language model", () => {
     const { decide } = createLlmDecider(config());
     const decision = await decide(state, "nathaniel-birch");
     assert.match(system, /Speech \(optional\)/);
+    assert.match(system, /2 or 3 complete sentences, at most 600 characters/);
+    assert.match(system, /private sentences in your own voice, at most 400 characters/);
     assert.deepEqual(decision.speech, { withAgentId: "josiah-thackeray", message: "Morning.", tone: "friendly", aboutAgentId: null });
 
     answer = () => ({ status: 200, content: '{"thought": "", "action": {"type": "rest"}}' });
